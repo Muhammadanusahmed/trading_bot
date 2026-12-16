@@ -515,8 +515,7 @@ def health(agents, trips, log):
         pass
 
     # what the project is still missing (known gaps, not computed)
-    add("info", "Sirf 1 coin aur 1 strategy", f"Abhi sirf {env('SYMBOL', 'BTC/USDT')} aur moving-average crossover. Aage aur coins/strategies.")
-    add("info", "Data ka backup nahi", "data/ folder sirf server par hai. Hafte mein ek baar laptop par copy karna behtar.")
+    add("info", "Ye page sirf purane BTC bot ka hai", f"{env('SYMBOL', 'BTC/USDT')} moving-average bot. Naye coins (day trading + weekly) ke liye Multi-coin aur Multi sehat tabs dekhein.")
     if guard_on("DRY_RUN"):
         add("info", "Live order path abhi test nahi", "Paper mode mein koi order nahi jata. Live se pehle testnet par order path dobara test karna hai.")
     return checks

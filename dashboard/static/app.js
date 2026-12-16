@@ -4,11 +4,13 @@
 const TZ = "Asia/Karachi";
 const REFRESH_MS = 30000;
 const TABS = [
-  ["home", "Home"], ["charts", "Charts"], ["trades", "Trades"], ["agents", "Agents"],
+  ["multi", "Multi-coin"], ["research", "Research"], ["mhealth", "Multi sehat"],
+  ["home", "BTC bot"], ["charts", "Charts"], ["trades", "Trades"], ["agents", "Agents"],
   ["market", "Market"], ["decisions", "Decisions"], ["learning", "Seekhna"],
   ["health", "Situation"], ["emails", "Emails"], ["settings", "Settings"],
 ];
-const state = { tab: "home", period: "day", range: "7d", emailFilter: "all", emailSearch: "", decisionsOnlyChanges: false, charts: {} };
+const state = { tab: "multi", period: "day", range: "7d", emailFilter: "all", emailSearch: "", decisionsOnlyChanges: false, charts: {},
+  mBucket: "total", mPeriod: "all", researchStyle: "swing" };
 let refreshTimer = null;
 
 // ---------- helpers ----------
@@ -450,12 +452,234 @@ PAGES.settings = async () => {
   };
 };
 
+// ---------- multi-coin pages (day trading + weekly) ----------
+const BUCKET_NAMES = { day: "Day trading", swing: "Weekly", total: "Total" };
+const PERIOD_NAMES = { today: "Aaj", week: "Is hafta", all: "Shuru se" };
+function segHtml(name, cur, items) {
+  return `<div class="seg" data-mseg="${name}">${items.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? "active" : ""}">${l}</button>`).join("")}</div>`;
+}
+function bindSegs() {
+  document.querySelectorAll("[data-mseg] button").forEach((b) => b.addEventListener("click", () => {
+    state[b.parentElement.dataset.mseg] = b.dataset.v; load();
+  }));
+}
+function meter(used, hit) {
+  const w = Math.max(0, Math.min(100, used || 0));
+  const c = hit ? "var(--bad-mark)" : w >= 60 ? "var(--warn-mark)" : "var(--good-mark)";
+  return `<div class="meter"><div style="width:${w}%;background:${c}"></div></div>`;
+}
+function pnlBars(id, rows) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const good = cssVar("--good-mark"), bad = cssVar("--bad-mark");
+  const o = baseOptions((v) => `$${num(v, Math.abs(v) < 20 ? 2 : 0)}`);
+  o.plugins.tooltip.callbacks = { label: (it) => ` ${signedUsd(it.parsed.y)} · ${rows[it.dataIndex].trades} trade` };
+  state.charts[id] = new Chart(el, {
+    type: "bar",
+    data: { labels: rows.map((b) => b.label.slice(5)), datasets: [{ data: rows.map((b) => b.pnl), backgroundColor: rows.map((b) => (b.pnl >= 0 ? good : bad)), borderRadius: 4, borderSkipped: false, maxBarThickness: 24 }] },
+    options: o,
+  });
+}
+
+PAGES.multi = async () => {
+  const [d, learn] = await Promise.all([
+    api(`/api/multi/overview?bucket=${state.mBucket}&period=${state.mPeriod}`),
+    api("/api/learning").catch(() => null),
+  ]);
+  setMode({ ...d.mode, label: `MULTI ${d.mode.label}` });
+  const m = d.money, st = d.stats, dd = d.drawdown;
+  const pname = PERIOD_NAMES[d.period];
+  const noCoins = Object.entries(d.selected).filter(([, v]) => !v.length).map(([b]) => BUCKET_NAMES[b]);
+  const banner = [];
+  if (!d.mode.enabled) banner.push(`Multi-coin bot abhi <b>band</b> hai (MULTI_ENABLED=false). Jab chalu hoga to yahan numbers aane lagenge.`);
+  if (noCoins.length) banner.push(`<b>${esc(noCoins.join(", "))}</b>: research mein koi coin pass nahi hua, is liye ye hissa trade nahi karega (Research tab dekhein).`);
+
+  const posRows = d.positions.map((p) => `
+    <tr><td><b>${esc(p.symbol)}</b><div class="meta">${esc(BUCKET_NAMES[p.bucket])}</div></td>
+      <td>${usd(p.entry_price, 4)}<div class="meta">${esc(when(p.entry_time))}</div></td>
+      <td>${usd(p.current_price, 4)}<div class="meta ${cls(p.move_percent)}">${pct(p.move_percent)}</div></td>
+      <td class="neg">${usd(p.effective_stop, 4)}<div class="meta">${p.trailing_active ? "trailing (munafa locked)" : `faasla ${pct(p.to_stop_percent)}`}</div></td>
+      <td class="pos">${usd(p.target_price, 4)}<div class="meta">${p.to_target_percent == null ? "" : `abhi ${num(p.to_target_percent)}% door`}</div></td>
+      <td>${usd(p.cost)}<div class="meta">risk ${usd(p.risk_usdt)}</div></td>
+      <td class="${cls(p.unrealized_pnl)}"><b>${signedUsd(p.unrealized_pnl)}</b></td>
+      <td>${esc(when(p.close_by))}${p.stop_warning_sent ? `<div>${pill("warn", "stop ke qareeb")}</div>` : ""}</td></tr>`).join("");
+
+  const maxAbs = Math.max(1e-9, ...d.coins.map((c) => Math.abs(c.total)));
+  const coinRows = d.coins.map((c) => `
+    <tr><td><b>${esc(c.symbol)}</b> ${c.open ? pill("info", "khuli") : ""}<div class="meta">${esc(c.buckets.map((b) => BUCKET_NAMES[b]).join(", "))}</div></td>
+      <td class="${cls(c.total)}"><b>${signedUsd(c.total)}</b><div class="bar ${c.total >= 0 ? "up" : "down"}"><span style="width:${(Math.abs(c.total) / maxAbs) * 100}%"></span></div></td>
+      <td>${c.trades}<div class="meta">${c.wins} profit · ${c.losses} loss</div></td>
+      <td>${c.win_rate == null ? "–" : num(c.win_rate, 0) + "%"}</td>
+      <td>${c.stops}</td><td>${c.targets}</td><td>${c.news_exits}</td>
+      <td>${usd(c.fees)}</td></tr>`).join("");
+
+  const exitRows = d.exit_types.map((e) => `<div>${esc(e.type)}</div><div>${e.count} dafa · <span class="${cls(e.pnl)}">${signedUsd(e.pnl)}</span></div>`).join("");
+  const limits = d.loss_limits.map((l) => `
+    <div style="margin-bottom:10px"><div class="card-head" style="margin:0"><b>${esc(l.label)}</b><span class="sub">aaj ${signedUsd(l.today_pnl)} / limit −$${num(l.limit_usdt)} (${num(l.limit_percent, 1)}%)</span></div>
+    ${meter(l.used_percent, l.hit)}<div class="meta">${l.hit ? "Limit poori: aaj nayi trade band" : `${num(l.used_percent, 0)}% istemal hua`}</div></div>`).join("");
+
+  const bh = d.buy_hold;
+  let bhHtml = `<div class="empty">Abhi muqabla nahi ho sakta (period ki price history nahi).</div>`;
+  if (bh && bh.coins && bh.coins.length) {
+    bhHtml = `
+      <div class="kv">
+        <div>Bot ne kiya</div><div class="${cls(bh.bot_usdt)}"><b>${signedUsd(bh.bot_usdt)}</b> (${pct(bh.bot_percent)})</div>
+        <div>Sirf khareed kar rakhte (${esc(bh.hold_coins.map((s) => s.split("/")[0]).join(", "))})</div><div class="${cls(bh.hold_usdt)}"><b>${signedUsd(bh.hold_usdt)}</b> (${pct(bh.hold_percent)})</div>
+      </div>
+      <p class="notice" style="margin-top:8px">${bh.bot_better ? "Bot buy &amp; hold se <b>behtar</b> chal raha hai is dauran." : "Is dauran sirf khareed kar rakhna <b>behtar</b> tha. Kuch din ka farq aam hai; hafton tak aisa rahe to system dobara dekhna hoga."}</p>
+      <details><summary>Har coin</summary><div class="table-wrap"><table><tr><th>Coin</th><th>Shuru price</th><th>Ab</th><th>Hold karte to (fees ke baad)</th></tr>
+      ${bh.coins.map((c) => `<tr><td>${esc(c.symbol)}</td><td>${usd(c.start_price, 4)}</td><td>${usd(c.now_price, 4)}</td><td class="${cls(c.change_percent)}">${pct(c.change_percent)}</td></tr>`).join("")}</table></div></details>`;
+  } else if (bh && bh.note) bhHtml = `<div class="empty">${esc(bh.note)}</div>`;
+
+  const cmp = d.compare ? `
+    <div class="card span-12"><h2>Kaunsa hissa zyada faida de raha hai (${esc(pname)})</h2><div class="table-wrap"><table>
+      <tr><th>Hissa</th><th>Lagaye</th><th>Profit / loss</th><th>%</th><th>Trades</th><th>Win rate</th><th>Fees</th></tr>
+      ${d.compare.map((r) => `<tr><td><b>${esc(r.name)}</b></td><td>${usd(r.invested, 0)}</td><td class="${cls(r.pnl)}"><b>${signedUsd(r.pnl)}</b></td><td class="${cls(r.pnl_percent)}">${pct(r.pnl_percent)}</td><td>${r.trades}</td><td>${r.win_rate == null ? "–" : num(r.win_rate, 0) + "%"}</td><td>${usd(r.fees)}</td></tr>`).join("")}
+    </table></div><div class="meta">BTC bot ka paisa alag hai; ye sirf muqable ke liye hai.</div></div>` : "";
+
+  const tradeRows = d.trades.slice(0, 30).map((t) => `
+    <div class="row"><div class="main">
+      <div class="title">${esc(t.symbol)} · ${esc(BUCKET_NAMES[t.bucket] || t.bucket)} · ${esc(t.exit_type)}</div>
+      <div class="meta">${esc(when(t.entry_time))} → ${esc(when(t.exit_time))} · ${t.held_hours ?? "–"} ghante · ${usd(t.entry_price, 4)} → ${usd(t.exit_price, 4)} · fees ${usd(t.fees)}</div>
+      ${t.reason ? `<div class="meta">Wajah: ${esc(t.reason)}</div>` : ""}
+    </div><div class="side"><b class="${cls(t.net_pnl)}">${signedUsd(t.net_pnl)}</b><div class="meta ${cls(t.pnl_percent)}">${pct(t.pnl_percent)}</div></div></div>`).join("");
+
+  let learnHtml = `<div class="empty">Seekhne wale system ka data nahi mila.</div>`;
+  if (learn) {
+    const pending = learn.lessons.filter((l) => l.suggested_rule && l.status !== "approved");
+    learnHtml = `
+      <div class="kv"><div>Sabaq ab tak</div><div>${learn.lessons.length}</div>
+        <div>Rule mashware (approval baqi)</div><div>${pending.length}</div>
+        <div>Status</div><div>${esc(!learn.key_set ? "Band: GEMINI_API_KEY set nahi" : (learn.status.note || "Chal raha hai"))}</div></div>
+      <div class="list" style="margin-top:6px">${learn.lessons.slice(0, 3).map((l) => `<div class="row"><div class="main lesson"><div class="title">${esc(l.title || l.category || "Sabaq")}</div><div class="meta">${esc(when(l.time))}</div>${l.lesson ? `<div style="font-size:14px">${esc(l.lesson)}</div>` : ""}</div></div>`).join("") || `<div class="empty">Abhi koi sabaq nahi.</div>`}</div>
+      <div class="meta">Abhi ye system sirf purane BTC bot ki trades se seekhta hai. Poori list: Seekhna tab.</div>`;
+  }
+
+  return {
+    html: `
+    <div class="grid">
+      <div class="card span-12"><div class="card-head" style="margin:0">
+        ${segHtml("mBucket", state.mBucket, [["day", "Day trading"], ["swing", "Weekly"], ["total", "Total"]])}
+        ${segHtml("mPeriod", state.mPeriod, [["today", "Aaj"], ["week", "Is hafta"], ["all", "Shuru se"]])}
+      </div></div>
+      ${banner.length ? `<div class="card span-12 notice" style="border:0">${banner.join("<br>")}</div>` : ""}
+      <div class="card stat span-3"><div class="label">Kitne lagaye</div><div class="value">${usd(m.invested, 0)}</div><div class="delta sub">${esc(d.label)} ka paisa</div></div>
+      <div class="card stat span-3"><div class="label">Ab kitne hain</div><div class="value">${usd(m.equity_now)}</div><div class="delta ${cls(m.total_growth_percent)}">${pct(m.total_growth_percent)} shuru se</div></div>
+      <div class="card stat span-3"><div class="label">Profit / loss (${esc(pname)})</div><div class="value ${cls(m.pnl)}">${signedUsd(m.pnl)}</div><div class="delta ${cls(m.pnl)}">${pct(m.pnl_percent)} · khuli trades samet</div></div>
+      <div class="card stat span-3"><div class="label">Fees (${esc(pname)})</div><div class="value">${usd(m.fees)}</div><div class="delta sub">Khuli trades ki entry fee ${usd(m.fees_open)} · ${num(m.fee_percent, 2)}% har taraf</div></div>
+      <div class="card stat span-3"><div class="label">Trades mein laga hua</div><div class="value">${usd(m.in_trades)}</div><div class="delta sub">${d.positions.length} khuli trade</div></div>
+      <div class="card stat span-3"><div class="label">Free cash</div><div class="value">${usd(m.cash_free)}</div><div class="delta sub">Nayi trade ke liye</div></div>
+      <div class="card stat span-3"><div class="label">Band trades (${esc(pname)})</div><div class="value">${st.trades}</div><div class="delta sub">${st.wins} profit · ${st.losses} loss · win ${st.win_rate == null ? "–" : num(st.win_rate, 0) + "%"}</div></div>
+      <div class="card stat span-3"><div class="label">Sab se bada girao</div><div class="value neg">${pct(dd.max_percent)}</div><div class="delta sub">Abhi peak se ${pct(dd.now_percent)}</div></div>
+
+      <div class="card span-8"><div class="card-head"><h2>Paise ki growth</h2><span class="sub">${esc(d.label)} · ${esc(pname)}</span></div>
+        <div class="chart-box"><canvas id="m-equity" aria-label="Balance over time"></canvas></div></div>
+      <div class="card span-4"><h2>Roz ka loss limit (aaj)</h2>${limits}
+        <div class="meta">Limit poori ho to us din nayi trade nahi hoti; bechna chalta rehta hai.</div></div>
+
+      <div class="card span-12"><div class="card-head"><h2>Har din ka profit / loss</h2><div class="legend"><span style="--c:var(--good-mark)">Profit</span><span style="--c:var(--bad-mark)">Loss</span></div></div>
+        <div class="chart-box small"><canvas id="m-daily" aria-label="Profit and loss per day"></canvas></div></div>
+
+      <div class="card span-12"><h2>Khuli trades: stop-loss aur target</h2>${posRows ? `<div class="table-wrap"><table>
+        <tr><th>Coin</th><th>Entry</th><th>Abhi</th><th>Stop-loss</th><th>Target</th><th>Lagaya</th><th>Abhi ka P/L</th><th>Zaroor band</th></tr>${posRows}</table></div>` : `<div class="empty">Koi trade khuli nahi.</div>`}</div>
+
+      <div class="card span-8"><h2>Har coin: profit ya loss (${esc(pname)})</h2>${coinRows ? `<div class="table-wrap"><table>
+        <tr><th>Coin</th><th>P/L</th><th>Trades</th><th>Win</th><th>Stop lage</th><th>Target</th><th>News exit</th><th>Fees</th></tr>${coinRows}</table></div>` : `<div class="empty">Is dauran kisi coin par trade nahi hui.</div>`}</div>
+      <div class="card span-4"><h2>Trades kaise band huin</h2>${exitRows ? `<div class="kv">${exitRows}</div>` : `<div class="empty">Abhi koi band trade nahi.</div>`}
+        <div class="meta" style="margin-top:8px">Avg profit ${signedUsd(st.avg_win)} · avg loss ${signedUsd(st.avg_loss)} · profit factor ${st.profit_factor == null ? "–" : num(st.profit_factor)}</div></div>
+
+      <div class="card span-6"><h2>Buy &amp; hold se muqabla (${esc(pname)})</h2>${bhHtml}</div>
+      <div class="card span-6"><h2>Seekhne wala bot</h2>${learnHtml}</div>
+      ${cmp}
+      <div class="card span-12"><h2>Band trades (${esc(pname)})</h2><div class="list">${tradeRows || `<div class="empty">Is dauran koi trade band nahi hui.</div>`}</div></div>
+    </div>`,
+    after: () => {
+      bindSegs();
+      equityChart("m-equity", d.equity_curve);
+      pnlBars("m-daily", d.daily_pnl);
+    },
+  };
+};
+
+PAGES.research = async () => {
+  const r = await api("/api/multi/research");
+  if (!r.has_selection && !r.rows.length) {
+    return { html: `<div class="card"><div class="empty">Research abhi nahi hui. Laptop par: <code>python -m multi.research</code></div></div>` };
+  }
+  const style = state.researchStyle;
+  const picks = r.selected[style] || [];
+  const rows = r.rows.filter((x) => x.style === style);
+  const params = r.params[style] || {};
+  const chosen = picks.map((p) => {
+    const row = rows.find((x) => x.symbol === p.symbol) || {};
+    return `<tr><td><b>${esc(p.symbol)}</b></td><td>${num(p.score)}</td><td class="${cls(p.oos_monthly_return_pct)}">${pct(p.oos_monthly_return_pct, 2)}</td>
+      <td>${num(p.oos_win_rate, 0)}%</td><td>${num(p.oos_profit_factor)}</td><td class="neg">${pct(row.oos_max_drawdown_pct, 1)}</td>
+      <td class="${cls(row.oos_buy_hold_pct)}">${pct(row.oos_buy_hold_pct, 1)}</td><td>${num(p.cost_per_side_pct * 2, 3)}%</td></tr>`;
+  }).join("");
+  const groups = r.reject_groups.filter((g) => g.style === style).map((g) => `<div>${esc(g.reason)}</div><div>${g.count} coins</div>`).join("");
+  const rejected = rows.filter((x) => !x.passed).map((x) => `
+    <tr><td><b>${esc(x.symbol)}</b></td><td class="${cls(x.oos_total_return_pct)}">${pct(x.oos_total_return_pct, 1)}</td><td>${x.oos_profit_factor == null ? "–" : num(x.oos_profit_factor)}</td>
+      <td>${x.quote_volume_24h == null ? "–" : "$" + num(x.quote_volume_24h / 1e6, 1) + "M"}</td><td class="wrap">${esc(x.fail_reasons)}</td></tr>`).join("");
+  return {
+    html: `<div class="grid">
+      <div class="card span-12"><div class="card-head" style="margin:0">
+        ${segHtml("researchStyle", style, [["day", "Day trading"], ["swing", "Weekly"]])}
+        <span class="sub">Research: ${esc(when(r.generated_at))} · naya (unseen) data ${esc(r.out_of_sample_start || "–")} se</span></div></div>
+      <div class="card span-12 notice" style="border:0">Har coin ko do hisson mein test kiya: purana data (rule chunne ke liye) aur naya data jo chunte waqt dekha hi nahi. Fees, spread aur slippage shamil. Pass sirf wo jo dono mein munafe mein ho, profit factor ≥ 1.15 aur girao −20% se kam. Backtest munafe ki guarantee nahi.</div>
+      <div class="card span-12"><h2>Chune gaye coins (${picks.length})</h2>${chosen ? `<div class="table-wrap"><table>
+        <tr><th>Coin</th><th>Score</th><th>Mahana munafa (naya data)</th><th>Win rate</th><th>Profit factor</th><th>Sab se bada girao</th><th>Buy &amp; hold (naya data)</th><th>Fees+spread aana jana</th></tr>${chosen}</table></div>`
+        : `<div class="notice">Koi coin pass nahi hua. <b>Ye style trade nahi karegi</b>, zabardasti koi coin nahi dala jata.</div>`}</div>
+      <div class="card span-4"><h2>Chhore gaye: wajah</h2>${groups ? `<div class="kv">${groups}</div>` : `<div class="empty">–</div>`}
+        <details style="margin-top:10px"><summary>Strategy settings</summary><div class="kv" style="margin-top:6px">${Object.entries(params).map(([k, v]) => `<div>${esc(k)}</div><div>${esc(v ?? "–")}</div>`).join("")}</div></details></div>
+      <div class="card span-8"><h2>Chhore gaye coins</h2><div class="table-wrap"><table>
+        <tr><th>Coin</th><th>Naya data return</th><th>Profit factor</th><th>24h volume</th><th>Kyun chhora</th></tr>${rejected || `<tr><td colspan="5" class="empty">–</td></tr>`}</table></div></div>
+    </div>`,
+    after: bindSegs,
+  };
+};
+
+PAGES.mhealth = async () => {
+  const h = await api("/api/multi/health");
+  setMode({ ...h.mode, label: `MULTI ${h.mode.label}` });
+  const order = { bad: 0, warn: 1, info: 2, good: 3 };
+  const icon = { bad: "Masla", warn: "Dhyan", info: "Info", good: "Theek" };
+  const checks = h.checks.slice().sort((a, b) => order[a.level] - order[b.level]).map((c) => `
+    <div class="row"><div style="width:70px">${pill(c.level, icon[c.level])}</div><div class="main"><div class="title">${esc(c.title)}</div><div class="meta" style="font-size:13.5px">${esc(c.detail)}</div></div></div>`).join("");
+  const agents = h.agents.map((a) => `
+    <div class="row"><div class="main"><div class="title">${esc(a.agent)}</div><div class="meta">${esc(a.role)}</div>
+      ${a.last_error ? `<div class="meta neg">Aakhri error (${esc(when(a.last_error_time))}): ${esc(a.last_error)}</div>` : ""}</div>
+    <div class="side">${pill(a.status === "Off" ? "info" : a.status, a.status)}<div class="meta">${esc(ago(a.last_run))}</div><div class="meta">runs ${a.runs ?? "–"} · errors ${a.errors ?? "–"}</div></div></div>`).join("");
+  const flags = h.flags.map((f) => `<div class="row"><div class="main"><div class="title">${esc(f.scope)}: ${esc(f.reason)} ${f.force_exit ? pill("bad", "trade band ki") : pill("warn", "nayi buy band")}</div><div class="meta">${esc(when(f.until))} tak</div><div class="meta" style="white-space:pre-wrap">${esc(f.details)}</div></div></div>`).join("");
+  const exits = h.news_exits.map((t) => `<div class="row"><div class="main"><div class="title">${esc(t.symbol)} · ${esc(t.bucket === "day" ? "Day trading" : "Weekly")}</div><div class="meta">${esc(when(t.exit_time))}</div><div class="meta">${esc(t.reason)}</div></div><div class="side"><b class="${cls(t.net_pnl)}">${signedUsd(t.net_pnl)}</b></div></div>`).join("");
+  const alerts = h.alerts.map((a) => `<div class="row"><div class="main"><div class="title">${esc(a.scope)}: ${esc(a.reason)} ${a.force_exit ? pill("bad", "bahar nikla") : a.scope === "info" ? pill("info", "sirf record") : pill("warn", "buy roki")}</div><div class="meta">${esc(when(a.time))}</div><div class="meta" style="white-space:pre-wrap">${esc(a.details)}</div></div></div>`).join("");
+  const skips = h.skip_counts.map((s) => `<div>${esc(s.reason)}</div><div>${s.count}</div>`).join("");
+  const skipRows = h.skipped.slice(0, 15).map((s) => `<tr><td>${esc(when(s.time))}</td><td>${esc(s.symbol)}</td><td>${esc(s.bucket)}</td><td class="wrap">${esc(s.reason)}</td></tr>`).join("");
+  const news = h.coin_news.slice(0, 20).map((n) => `<div class="row"><div class="main"><div class="title">${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener noreferrer">${esc(n.title)}</a>` : esc(n.title)}</div><div class="meta">${esc(n.coins.join(", "))} · ${esc(n.source)} · ${esc(ago(n.time))}${n.risk.length ? " · khatra: " + esc(n.risk.join(", ")) : ""}</div></div></div>`).join("");
+  const bk = h.backup;
+  return {
+    html: `<div class="grid">
+      <div class="card stat span-3"><div class="label">Mode</div><div class="value" style="font-size:20px">${esc(h.mode.enabled ? h.mode.label : "Band")}</div><div class="delta sub">${esc(h.mode.note)}</div></div>
+      <div class="card stat span-3"><div class="label">Aakhri backup</div><div class="value" style="font-size:20px">${esc(ago(bk.time))}</div><div class="delta sub">${bk.time ? esc(when(bk.time)) : "bash backup/take_backup.sh"}</div></div>
+      <div class="card stat span-3"><div class="label">Aakhri faisla</div><div class="value" style="font-size:20px">${h.decisions_age_seconds == null ? "–" : esc(ago(new Date(Date.now() - h.decisions_age_seconds * 1000).toISOString()))}</div><div class="delta sub">Decision agent har minute</div></div>
+      <div class="card stat span-3"><div class="label">Nayi trades</div><div class="value" style="font-size:20px">${h.paused ? "Ruki hui (PAUSE)" : "Khuli"}</div><div class="delta sub">Stop warnings: ${h.stop_warnings.length}</div></div>
+      <div class="card span-6"><h2>Situation</h2><div class="list">${checks}</div></div>
+      <div class="card span-6"><h2>Multi agents</h2><div class="list">${agents}</div></div>
+      ${flags ? `<div class="card span-12" style="border-color:var(--bad-mark)"><h2>Abhi active alerts</h2><div class="list">${flags}</div></div>` : ""}
+      <div class="card span-6"><h2>News / price alert se bahar nikli trades</h2><div class="list">${exits || `<div class="empty">Abhi tak koi trade alert se band nahi hui.</div>`}</div></div>
+      <div class="card span-6"><h2>Alerts ka record</h2><div class="list">${alerts || `<div class="empty">Koi alert nahi aaya.</div>`}</div></div>
+      <div class="card span-4"><h2>Signal aaya magar trade nahi hui: kyun</h2>${skips ? `<div class="kv">${skips}</div>` : `<div class="empty">Koi signal chhora nahi gaya.</div>`}</div>
+      <div class="card span-8"><h2>Aakhri chhore gaye signals</h2><div class="table-wrap"><table><tr><th>Time</th><th>Coin</th><th>Hissa</th><th>Wajah</th></tr>${skipRows || `<tr><td colspan="4" class="empty">–</td></tr>`}</table></div></div>
+      <div class="card span-12"><h2>Coins ki news</h2><div class="list">${news || `<div class="empty">Abhi koi coin news record nahi hui.</div>`}</div></div>
+    </div>`,
+  };
+};
+
 // ---------- start ----------
 (async function start() {
   const fromHash = location.hash.slice(1);
   let saved = null;
   try { saved = localStorage.getItem("tab"); } catch (_) {}
-  state.tab = TABS.some(([id]) => id === fromHash) ? fromHash : TABS.some(([id]) => id === saved) ? saved : "home";
+  state.tab = TABS.some(([id]) => id === fromHash) ? fromHash : TABS.some(([id]) => id === saved) ? saved : "multi";
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("/sw.js").catch(() => {});
   try {
     const me = await api("/api/me");

@@ -73,6 +73,15 @@ Key chat mein kisi ko na bhejein. Free tier mein Google bheja gaya text apne AI 
 
 Agar Gemini model ka naam badal jaye aur Seekhna page par error aaye: `GEMINI_MODEL=` mein aistudio.google.com par dikhne wala free "flash" model ka naam likh dein.
 
+## 5. Multi-coin tabs (day trading + weekly)
+
+Dashboard ab pehle **Multi-coin**, **Research** aur **Multi sehat** tab dikhata hai. Purane BTC bot ke tabs (BTC bot, Charts, Trades ...) waise hi hain.
+- **Multi-coin:** upar se *Day trading / Weekly / Total* aur *Aaj / Is hafta / Shuru se* chunein. Kitna lagaya, ab kitna hai, fees, profit/loss, growth chart, roz ka P/L, sab se bada girao, roz ka loss limit, khuli trades (stop-loss, target), har coin ka profit/loss, buy & hold se muqabla.
+- **Research:** kaunse coins chune, kaunse chhore aur kyun (`data/multi/research/`).
+- **Multi sehat:** 4 multi agents, aakhri backup, PAUSE, news/price alerts aur un se band hui trades, chhore gaye signals.
+
+Multi-coin bot band ho (`MULTI_ENABLED=false`) to ye tabs khali numbers dikhayenge, ye normal hai.
+
 ## Roz ke kaam ke commands
 
 | Kya | Command |

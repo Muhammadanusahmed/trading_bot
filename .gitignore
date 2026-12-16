@@ -33,6 +33,7 @@ error_alert_state.json
 
 # ---- Python ----
 __pycache__/
+.pytest_cache/
 *.pyc
 .venv/
 venv/
@@ -50,3 +51,8 @@ desktop.ini
 # ---- Dashboard: its icons are code, not results ----
 !dashboard/static/*.png
 dashboard/.state/
+
+# ---- Manual backups of server data (backup/take_backup.sh) ----
+backups/
+*.tgz
+*.tar.xz

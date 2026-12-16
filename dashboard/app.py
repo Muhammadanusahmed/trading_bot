@@ -27,6 +27,7 @@ from flask import Flask, jsonify, request, send_from_directory, session
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_reader as dr  # noqa: E402
+import multi_reader as mr  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATE_DIR = Path(os.environ.get("DASHBOARD_STATE_DIR", Path(__file__).resolve().parent / ".state"))
@@ -269,7 +270,38 @@ def learning():
 @login_required
 def health():
     log = dr.trade_log()
-    return jsonify({"checks": dr.health(dr.agent_statuses(), dr.round_trips(log), log)})
+    checks = dr.health(dr.agent_statuses(), dr.round_trips(log), log)
+    bk = mr.last_backup()
+    if bk["time"]:
+        checks.append({"level": "info", "title": f"Aakhri backup: {bk['time'][:10]}",
+                       "detail": "Naya backup laptop par: bash backup/take_backup.sh (Multi sehat tab mein poori detail)."})
+    return jsonify({"checks": checks})
+
+
+# ---------- multi-coin (day trading + weekly) ----------
+
+@app.get("/api/multi/overview")
+@login_required
+def multi_overview():
+    bucket = request.args.get("bucket", "total")
+    if bucket not in ("day", "swing", "total"):
+        bucket = "total"
+    period = request.args.get("period", "all")
+    if period not in ("today", "week", "all"):
+        period = "all"
+    return jsonify(mr.overview(bucket, period))
+
+
+@app.get("/api/multi/research")
+@login_required
+def multi_research():
+    return jsonify(mr.research())
+
+
+@app.get("/api/multi/health")
+@login_required
+def multi_health():
+    return jsonify(mr.health())
 
 
 @app.get("/api/emails")

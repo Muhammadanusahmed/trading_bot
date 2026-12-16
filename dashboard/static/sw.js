@@ -1,6 +1,6 @@
 // Caches only the app shell so the home-screen app opens fast. Bot data
 // (/api/*) is never cached: it is private and must always be fresh.
-const CACHE = "botdash-v1";
+const CACHE = "botdash-v2";
 const SHELL = ["/", "/static/style.css", "/static/app.js", "/static/chart.umd.js", "/static/manifest.json", "/static/icon-192.png"];
 
 self.addEventListener("install", (e) => {

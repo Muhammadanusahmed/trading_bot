@@ -16,7 +16,8 @@ otherwise only notice a day too late:
                    behaviour.
 3. News keyword match - fresh headlines containing words that historically
                    coincide with sudden moves (regulation, bans, hacks,
-                   government action, interest rates, etc).
+                   government action, interest rates, etc). Whole words
+                   only (news_filter.py): "sec" no longer hits "security".
 
 This layer does NOT place trades. It only raises alerts (email) and writes
 `anomaly_flag.json`, which a future decision/execution layer should check
@@ -34,6 +35,7 @@ from dotenv import load_dotenv
 
 from agent_status import heartbeat, append_jsonl
 from email_utils import send_email, alert_error
+from news_filter import match_keywords, RISK_KEYWORDS
 
 load_dotenv()
 
@@ -57,11 +59,10 @@ NEWS_FEEDS = [
     "https://www.coindesk.com/arc/outboundfeeds/rss/",
     "https://cointelegraph.com/rss",
 ]
-NEWS_KEYWORDS = [
-    "sec", "ban", "regulation", "regulator", "hack", "exploit",
-    "government", "bond", "interest rate", "lawsuit", "halt",
-    "collapse", "crash", "seize", "sanction",
-]
+# keyword list and whole-word matching live in news_filter.py (shared with
+# the multi-coin detector). Plain substring matching caused ~64% false alerts
+# ("sec" in "security", "ban" in "bank") - fixed 2026-12-15.
+NEWS_KEYWORDS = list(RISK_KEYWORDS)  # labels only; learning_agent.py reads this name
 
 STATE_FILE = Path(__file__).parent / "anomaly_state.json"
 FLAG_FILE = Path(__file__).parent / "anomaly_flag.json"
@@ -149,8 +150,7 @@ def check_news(state):
             if not link or link in state["seen_news_links"]:
                 continue
 
-            title = entry.get("title", "").lower()
-            matched = [kw for kw in NEWS_KEYWORDS if kw in title]
+            matched = match_keywords(entry.get("title", ""))
             if matched:
                 raise_alert(
                     "News keyword match",

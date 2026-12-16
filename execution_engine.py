@@ -20,10 +20,13 @@ executes, with safety defaults that must be deliberately turned off:
 4. Stale-decision check - if decision.json is missing or older than
    DECISION_MAX_AGE_MINUTES (Layer 3 not running, or stuck), this layer
    refuses to act rather than trading on outdated information.
-5. No re-buy after a stop-out - once the stop-loss fills, the bot waits for
-   Layer 3 to say "flat" before it will buy again, instead of buying straight
-   back in while the trend signal is still "long". In long_backtest.py
-   (2017-2026) buying straight back in was the worst variant by far.
+5. No re-buy after a stop-out or a news exit - once the stop-loss fills, or
+   the bot sold because Layer 2 flagged an anomaly (news/price shock) while
+   the trend was still "long", it waits for the raw MA signal (ma_position in
+   decision.json) to go flat before it will buy again, instead of buying
+   straight back in. In long_backtest.py (2017-2026) buying straight back in
+   after a stop was the worst variant by far, and after news exits it caused
+   sell/re-buy churn every time the 60-minute anomaly flag expired.
 6. Reconciliation - every LIVE cycle (and so on startup) checks the exchange
    before trusting trade_state.json: if the stop-loss filled, the position
    is marked closed; if the bot is in a position with no live stop, the
@@ -470,16 +473,29 @@ def run_once(exchange, state):
         return state
 
     desired_position = decision["position"]
-    if desired_position == 0 and state.get("wait_for_flat"):
+    # the raw trend signal, before Layer 3's anomaly override. wait_for_flat is
+    # only cleared when THIS goes flat: an anomaly forcing position=0 is not a
+    # fresh signal (older decision files have no ma_position: fall back)
+    signal_position = decision.get("ma_position", desired_position)
+    if signal_position == 0 and state.get("wait_for_flat"):
         state["wait_for_flat"] = False
+        state.pop("wait_reason", None)
         save_state(state)
 
     if desired_position == 1 and not state["in_position"] and state.get("wait_for_flat"):
-        print("Stopped out earlier - waiting for the trend signal to go flat before buying again.")
+        print(f"Waiting for a fresh trend signal before buying again ({state.get('wait_reason', 'stopped out earlier')}).")
     elif desired_position == 1 and not state["in_position"]:
         enter_position(exchange, state, price, decision["reason"])
     elif desired_position == 0 and state["in_position"]:
         exit_position(exchange, state, price, decision["reason"])
+        if decision.get("anomaly") and signal_position == 1:
+            # sold because of news/price shock while the trend was still "long".
+            # Buying straight back when the 60-min flag expires was the churn
+            # seen in paper trading (fees, no new information): wait for the
+            # MA signal to go flat and turn long again first
+            state["wait_for_flat"] = True
+            state["wait_reason"] = f"exited on anomaly: {decision['anomaly'].get('reason')}"
+            save_state(state)
     else:
         print(f"No change. In position: {state['in_position']}, price: {price}. Reason: {decision['reason']}")
 

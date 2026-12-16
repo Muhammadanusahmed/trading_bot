@@ -40,6 +40,18 @@ Not a single "do everything" AI — a set of small, specialized components
 5. **Treasury Notifier** — `notify_on_balance.py`. DONE. Sends an email when
    balance crosses a threshold. Does NOT auto-transfer funds by design.
 
+6. **Multi-coin system** - `multi/` (see `multi/README.md`, Roman Urdu).
+   A second, separate pipeline with the same layers for a 30-coin universe
+   (no meme/hype tokens): `multi/collector.py` (L1), `multi/anomaly.py`
+   (L2), `multi/decision.py` (L3), `multi/execution.py` (L4), plus
+   `multi/research.py` (research, backtest, ranking, selection). Two styles
+   with separate capital buckets and state files: day (15m, out the same
+   trading day) and swing/weekly (1d, up to 14 days). Rules live in
+   `multi/strategies.py`, shared by backtest and live. Own guards
+   `MULTI_DRY_RUN` / `MULTI_USE_TESTNET`; services off until
+   `MULTI_ENABLED=true`. Files in `data/multi/`. The BTC bot above is
+   unchanged and keeps running beside it.
+
 ## Progress log
 - **2026-09-20**: Created the project. Built `backtest.py` — Moving Average
   Crossover (fast=10, slow=50) backtest on BTC/USDT, 1h candles, via ccxt
@@ -289,6 +301,69 @@ Not a single "do everything" AI — a set of small, specialized components
   an Approve button later (not built yet), and the bot must never change
   its own rules. Tested locally with fake data, a mocked Gemini and
   synthetic candles (Binance and Gemini unreachable from the test machine).
+- **2026-12-15**: Manual data backup, "WhatsApp style" (user does not want
+  automatic uploads). `backup/take_backup.sh`, run by hand on the laptop,
+  rsyncs the server's data (skips heartbeat/, binance_klines/,
+  seen_news_links.json, learning_status.json) plus `trade_state.json` into
+  one xz file in `backups/archive/` (gitignored), keeps the newest 3, makes
+  no new file if nothing changed, and writes the time to
+  `/var/lib/crypto-backup/last_backup` on the server. `backup_reminder.py`
+  (systemd timer `crypto-backup_reminder.timer`, daily 04:00 UTC, installed
+  by `setup_server.sh`) emails via email_utils when the last backup is older
+  than `BACKUP_REMIND_DAYS` (7), at most once per 7 days. First backup:
+  ~5 MB of data -> 241 KB. User guide (Roman Urdu): `backup/BACKUP_GUIDE.md`.
+
+- **2026-12-15**: News filter fix + multi-coin system (paper only, tested
+  offline with fakes; NOT yet run on real data or the server).
+  (1) `news_filter.py`: keyword matching is now whole-word (regex `\b`),
+  acronyms like SEC only in capitals. The old `kw in title` substring test
+  made "sec" hit "security"/"second" and "ban" hit "bank"; on the server's
+  news_log.jsonl 25 headlines matched before, 14 now; the 11 dropped were
+  bank/banker/Bankman-Fried/neobanks, security, second, and one "regulatory
+  relief" (not a risk). Many kept matches are still benign ("SEC approves
+  ...") - next step would be scoring headlines, not more keywords. Added keywords
+  "delist" and "insolvency" (none in that log); tried CFTC but it matched
+  routine rulemaking news, so left out.
+  `anomaly_detector.py` uses it (`NEWS_KEYWORDS` kept as a name for
+  `learning_agent.py`). (2) No re-entry after a news/anomaly exit:
+  `decision.json` now carries `ma_position` (raw MA signal before the
+  override); `execution_engine.py` sets `wait_for_flat` (+`wait_reason`)
+  when it sells because of an anomaly while the MA is still long, and only
+  clears `wait_for_flat` when `ma_position` goes 0 (previously a forced-flat
+  decision cleared it, and the bot re-bought when the 60-min flag expired).
+  (3) `multi/` package: 30-coin universe with `MEME_BLOCKLIST` (user: no
+  DOGE/SHIB/TRUMP-type coins); research filters on listing age (540 days),
+  24h volume (20M), spread (0.08%); picks ONE parameter set per style on
+  pooled in-sample data (before 2024-07-01), checks each coin out of sample;
+  pass = profitable IS and OOS after fee+half spread+slippage, PF >= 1.15,
+  DD within 20%, enough trades; score = profit 35 / chance 20 / risk 25 /
+  cost 20; greedy pick up to 7 per style skipping corr > 0.85. Execution
+  ports the BTC engine's safety (exchange stop on entry, stop retry then
+  emergency sell, pending buy by client id, reconcile, sell capped at
+  free balance, cancel stop before selling) per coin, plus risk caps
+  (risk-per-trade sizing, 25% per position, max open per bucket, 80% total
+  exposure, daily loss limit, PAUSE file, one coin in one bucket only).
+  `deploy/setup_server.sh` installs 4 `crypto-multi_*` services, started
+  only with `MULTI_ENABLED=true`. 22 offline tests in `tests/`
+  (`python -m pytest tests -q`). On synthetic random-walk data the day
+  style correctly fails after costs (no fake edge); real results pending
+  the user's research run. Note: pandas may store timestamps in us, so
+  use `index.as_unit("s")` for epoch seconds (found as a bug in tests).
+
+- **2026-12-15**: First real research run (user's laptop, `python -m
+  multi.research`, 22 tests passed). DAY: all 16 parameter sets lost
+  money on every coin (pooled about -0.26%/trade after ~0.24% round-trip
+  cost, PF ~0.5; even before costs ~0 edge), so day trading stays OFF.
+  SWING: passed ETH (unseen period 20 trades, +1.58%/trade, PF 1.42, bot
+  +3.0% with max DD -3.9% vs ETH buy&hold -51.6%) and BTC (25 trades,
+  +0.9%/trade, PF 1.35), BTC skipped as corr 0.91 with ETH. Returns are
+  small because of 1%-risk sizing (~10% of the bucket per trade). 21 of 30
+  coins were never tested: the 20M volume / 0.08% spread floor was far
+  too strict for <=125 USDT orders (spread is charged in the backtest
+  anyway); lowered to 3M / 0.15%. REPORT.md now also lists coins that
+  passed but were skipped for correlation, and an unseen-period table
+  (trades, PF, bot total, DD, buy&hold). TON/USDT is not on Binance spot.
+  Re-run pending.
 
 ## Key decisions and why (read before changing these)
 - **Strategy chosen: trend/momentum (MA crossover)** over mean-reversion or
@@ -318,6 +393,18 @@ Not a single "do everything" AI — a set of small, specialized components
   `execution_engine.py` must keep refusing to act when `decision.json` is
   missing/old - this is what stops it from trading blind if Layer 3 crashes.
 
+- **Multi-coin: parameters are chosen per style, not per coin**, and a
+  coin/style only trades if it passed out-of-sample. If no coin passes a
+  style, that style stays off - never force coins in. Meme/hype tokens are
+  never allowed (user rule). `multi/strategies.py` is the single source of
+  the rules for both backtest and live; change them there only.
+- **Multi-coin news handling:** a risk keyword naming a coin closes that
+  coin and blocks it; a severe keyword with no coin (or BTC) only blocks new
+  entries market-wide (no forced exits, stops protect). After any exit a
+  coin is only bought on a signal candle that closed after the exit.
+- **Multi-coin guards are separate** (`MULTI_DRY_RUN`, `MULTI_USE_TESTNET`)
+  so flipping the BTC bot live can't take the multi system live.
+
 ## Not yet built
 - Dashboard part 3: an Approve button that turns a backtested lesson rule
   on (decision_agent.py would read an approved-rules file; must log who
@@ -342,6 +429,12 @@ Not a single "do everything" AI — a set of small, specialized components
   anomalies; the recent headlines are collected and included in
   `decision.json` but not yet scored/reasoned over (e.g. by an LLM or
   sentiment model) — that's the natural next upgrade to this layer.
+
+- Multi-coin: real research run (user's laptop), then 2-4 weeks of paper
+  trading; testnet run of `multi/execution.py` live path (only tested with
+  a fake exchange); dashboard pages for `data/multi/` (user: dashboard
+  changes come last); retire the BTC-only bot or drop BTC from the multi
+  universe before either goes live (both would trade BTC).
 
 ## Instructions for the next AI/session
 - Read this entire file before making changes.

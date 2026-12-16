@@ -102,6 +102,9 @@ def decide(exchange):
         "timestamp": time.time(),
         "symbol": SYMBOL,
         "position": position,
+        # the raw MA signal before any anomaly override; execution_engine.py
+        # uses it to wait for a FRESH signal after a news/anomaly exit
+        "ma_position": ma_position,
         "price": price,
         "reason": reason,
         "anomaly": anomaly,
@@ -114,7 +117,6 @@ def decide(exchange):
         **{k: v for k, v in decision.items() if k != "recent_headlines_considered"},
         "fast_ma": fast_ma,
         "slow_ma": slow_ma,
-        "ma_position": ma_position,
         "headline_count": len(headlines),
     })
     print(f"Decision: position={position} | {reason}")

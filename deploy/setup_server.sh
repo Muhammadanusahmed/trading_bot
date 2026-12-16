@@ -10,6 +10,8 @@ set -euo pipefail
 APP_DIR=/opt/crypto-trend-bot
 ENV_FILE=/etc/crypto-bot.env
 SERVICES="data_collector anomaly_detector decision_agent execution_engine learning_agent"
+# multi-coin system (multi/): installed always, started only when MULTI_ENABLED=true in $ENV_FILE
+MULTI_SERVICES="multi_collector multi_anomaly multi_decision multi_execution"
 
 if [ "$(id -u)" -ne 0 ]; then echo "Run as root (or with sudo)."; exit 1; fi
 if [ ! -f "$APP_DIR/execution_engine.py" ]; then
@@ -42,6 +44,13 @@ add_setting GEMINI_API_KEY ""
 add_setting GEMINI_MODEL gemini-2.5-flash
 add_setting GEMINI_MAX_CALLS_PER_DAY 20
 add_setting MARKET_REPORT_HOUR_UTC 3
+add_setting BACKUP_REMIND_DAYS 7
+grep -q "^# ---- Multi-coin" "$ENV_FILE" || printf '\n# ---- Multi-coin system (multi/README.md) - paper trading by default ----\n' >> "$ENV_FILE"
+add_setting MULTI_ENABLED false
+add_setting MULTI_DRY_RUN true
+add_setting MULTI_USE_TESTNET true
+add_setting MULTI_DAY_CAPITAL_USDT 500
+add_setting MULTI_SWING_CAPITAL_USDT 500
 chown root:bot "$ENV_FILE"
 chmod 640 "$ENV_FILE"   # keys readable by the bot only, not other users
 
@@ -102,6 +111,54 @@ CPUQuota=50%
 [Install]
 WantedBy=multi-user.target
 EOF
+# Backup reminder: once a day it checks when the laptop last took a backup
+# (backup/take_backup.sh writes /var/lib/crypto-backup/last_backup) and emails
+# a reminder after BACKUP_REMIND_DAYS. It never sends any data anywhere.
+install -d -o bot -g bot -m 755 /var/lib/crypto-backup
+cat > /etc/systemd/system/crypto-backup_reminder.service <<EOF
+[Unit]
+Description=Crypto trend bot - backup reminder email
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=bot
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$ENV_FILE
+ExecStart=$APP_DIR/.venv/bin/python -u backup_reminder.py
+EOF
+cat > /etc/systemd/system/crypto-backup_reminder.timer <<EOF
+[Unit]
+Description=Crypto trend bot - daily backup reminder check
+
+[Timer]
+OnCalendar=*-*-* 04:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+# multi-coin services run as python modules (python -m multi.<name>)
+for svc in $MULTI_SERVICES; do
+    cat > "/etc/systemd/system/crypto-$svc.service" <<EOF
+[Unit]
+Description=Crypto bot (multi-coin) - $svc
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bot
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$ENV_FILE
+ExecStart=$APP_DIR/.venv/bin/python -u -m multi.${svc#multi_}
+Restart=always
+RestartSec=30
+
+[Install]
+WantedBy=multi-user.target
+EOF
+done
 systemctl daemon-reload
 
 if grep -q "your_email@gmail.com\|your_testnet_api_key" "$ENV_FILE"; then
@@ -113,6 +170,18 @@ if grep -q "your_email@gmail.com\|your_testnet_api_key" "$ENV_FILE"; then
 fi
 
 for svc in $SERVICES; do systemctl enable -q "crypto-$svc"; systemctl restart "crypto-$svc"; done
+systemctl enable -q --now crypto-backup_reminder.timer
+
+if grep -q "^MULTI_ENABLED=true" "$ENV_FILE"; then
+    if [ ! -f "$APP_DIR/data/multi/selection.json" ]; then
+        echo "!! MULTI_ENABLED=true but data/multi/selection.json is missing - run the research first (multi/README.md)."
+    fi
+    for svc in $MULTI_SERVICES; do systemctl enable -q "crypto-$svc"; systemctl restart "crypto-$svc"; done
+    echo "Multi-coin services running. Watch: journalctl -u crypto-multi_execution -f"
+else
+    for svc in $MULTI_SERVICES; do systemctl disable -q --now "crypto-$svc" 2>/dev/null || true; done
+    echo "Multi-coin services installed but OFF (set MULTI_ENABLED=true in $ENV_FILE to start them)."
+fi
 
 # dashboard: only start it if its port is free (or already ours) - never fight another app for a port
 PORT=$(grep -E "^DASHBOARD_PORT=" "$ENV_FILE" | tail -1 | cut -d= -f2 | tr -d '"[:space:]')
