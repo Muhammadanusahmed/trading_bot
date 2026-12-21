@@ -52,6 +52,11 @@ VOLUME_LOOKBACK_CANDLES = int(os.environ.get("VOLUME_LOOKBACK_CANDLES", 20))
 VOLUME_SPIKE_MULTIPLIER = float(os.environ.get("VOLUME_SPIKE_MULTIPLIER", 3.0))
 VOLUME_SPIKE_FORCES_FLAT = os.environ.get("VOLUME_SPIKE_FORCES_FLAT", "false").strip().lower() == "true"
 VOLUME_ALERT_COOLDOWN_MINUTES = int(os.environ.get("VOLUME_ALERT_COOLDOWN_MINUTES", 60))
+# News (2026-12-21, user's choice): a keyword headline only emails and blocks NEW
+# buys for ANOMALY_FLAG_MAX_AGE_MINUTES; it no longer forces a sale. Harmless
+# headlines ("SEC nominees confirmed", "AI helps hackers") were forcing the bot
+# out 3 times a day. NEWS_FORCES_FLAT=true restores the old behaviour.
+NEWS_FORCES_FLAT = os.environ.get("NEWS_FORCES_FLAT", "false").strip().lower() == "true"
 
 # news shock settings (free RSS feeds, no API key needed)
 NEWS_CHECK_INTERVAL_SECONDS = int(os.environ.get("NEWS_CHECK_INTERVAL_SECONDS", 900))
@@ -66,6 +71,7 @@ NEWS_KEYWORDS = list(RISK_KEYWORDS)  # labels only; learning_agent.py reads this
 
 STATE_FILE = Path(__file__).parent / "anomaly_state.json"
 FLAG_FILE = Path(__file__).parent / "anomaly_flag.json"
+NEWS_CAUTION_FILE = Path(__file__).parent / "news_caution.json"   # blocks new buys only
 ALERT_LOG = Path(__file__).parent / "data" / "anomaly_log.jsonl"
 
 
@@ -152,10 +158,12 @@ def check_news(state):
 
             matched = match_keywords(entry.get("title", ""))
             if matched:
-                raise_alert(
-                    "News keyword match",
-                    f'"{entry.get("title")}" matched: {", ".join(matched)}\n{link}',
-                )
+                details = f'"{entry.get("title")}" matched: {", ".join(matched)}\n{link}'
+                if not NEWS_FORCES_FLAT:
+                    details += "\nNo forced sale: new buys are paused for a while, open trades keep their stop-loss."
+                raise_alert("News keyword match", details, force_flat=NEWS_FORCES_FLAT)
+                if not NEWS_FORCES_FLAT:
+                    NEWS_CAUTION_FILE.write_text(json.dumps({"reason": "News keyword match", "details": details, "timestamp": time.time()}))
 
             state["seen_news_links"].append(link)
 

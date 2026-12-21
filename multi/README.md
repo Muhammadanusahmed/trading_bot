@@ -111,3 +111,19 @@ journalctl -u crypto-multi_execution -f
 Real paise se pehle: kam se kam 2-4 hafte paper trading, phir testnet. `MULTI_DRY_RUN` aur `MULTI_USE_TESTNET`
 BTC bot ke `DRY_RUN` se alag hain. Live se pehle purana BTC bot band karna hoga (dono BTC na kharidein).
 Backtest munafa ki guarantee nahi - sirf yeh batata hai ke purane data par rule ne kya kiya.
+
+## Market analyst, strategy selector, risk manager, paper lab (2026-12-20)
+
+`crypto-multi_analyst` runs once per new daily candle (just after 00:00 UTC = 5 AM Pakistan):
+
+1. **Market analyst** (`multi/analyst.py`): daily candles, funding and long/short ratio for all 30 coins,
+   coin trend (up / down / sideways), robust score, market risk-on/off. Writes `data/multi/market_view.json`.
+2. **Strategy selector** (`multi/selector.py`): no new altcoin buys while BTC is below its 50-day average;
+   swing/day only buy coins whose trend is "up"; a strategy that keeps losing in a market regime in the
+   paper lab (8+ weeks) is paused in that regime. `multi/decision.py` obeys it (`MULTI_USE_SELECTOR=false` turns it off).
+3. **Risk manager** (`multi/risk_manager.py`): smart_mix plan = 70% BTC trend + max 30% alts (5 coins, max 10% each),
+   alts only when risk-on; PAUSE file or a market anomaly flag stops new buys.
+4. **Paper lab** (`multi/lab.py`): 5 strategies with 1000 pretend USDT each, rebalanced every Sunday close.
+   See how they are doing: `python -m multi.lab`
+
+Run one analysis by hand: `python -m multi.analyst --once`

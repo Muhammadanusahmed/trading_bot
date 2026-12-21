@@ -38,6 +38,7 @@ NEWS_LOOKBACK_HOURS = int(os.environ.get("NEWS_LOOKBACK_HOURS", 6))
 BASE_DIR = Path(__file__).parent
 NEWS_LOG = BASE_DIR / "data" / "news_log.jsonl"
 ANOMALY_FLAG_FILE = BASE_DIR / "anomaly_flag.json"
+NEWS_CAUTION_FILE = BASE_DIR / "news_caution.json"   # written by anomaly_detector.py: no NEW buys, no forced sale
 DECISION_FILE = BASE_DIR / "decision.json"
 DECISION_HISTORY = BASE_DIR / "data" / "decision_history.jsonl"
 
@@ -66,6 +67,17 @@ def anomaly_status():
     return flag if age_minutes <= ANOMALY_FLAG_MAX_AGE_MINUTES else None
 
 
+def news_caution():
+    """Fresh news caution (blocks new entries only), or None."""
+    if not NEWS_CAUTION_FILE.exists():
+        return None
+    try:
+        flag = json.loads(NEWS_CAUTION_FILE.read_text())
+    except ValueError:
+        return None
+    return flag if (time.time() - flag.get("timestamp", 0)) / 60 <= ANOMALY_FLAG_MAX_AGE_MINUTES else None
+
+
 def recent_headlines():
     """Headlines Layer 1 collected in the last NEWS_LOOKBACK_HOURS - shown
     alongside the decision for context, not scored/acted on yet."""
@@ -86,6 +98,7 @@ def recent_headlines():
 def decide(exchange):
     ma_position, price, fast_ma, slow_ma = get_ma_signal(exchange)
     anomaly = anomaly_status()
+    caution = news_caution()
     headlines = recent_headlines()
 
     if anomaly:
@@ -108,6 +121,8 @@ def decide(exchange):
         "price": price,
         "reason": reason,
         "anomaly": anomaly,
+        # no NEW buy while set; an open trade is kept (its stop-loss protects it)
+        "block_new_entry": (f"news caution: {caution['details'][:200]}" if caution and not anomaly else None),
         "recent_headlines_considered": headlines,
     }
     DECISION_FILE.write_text(json.dumps(decision, indent=2))

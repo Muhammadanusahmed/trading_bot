@@ -11,7 +11,7 @@ APP_DIR=/opt/crypto-trend-bot
 ENV_FILE=/etc/crypto-bot.env
 SERVICES="data_collector anomaly_detector decision_agent execution_engine learning_agent"
 # multi-coin system (multi/): installed always, started only when MULTI_ENABLED=true in $ENV_FILE
-MULTI_SERVICES="multi_collector multi_anomaly multi_decision multi_execution"
+MULTI_SERVICES="multi_collector multi_anomaly multi_decision multi_execution multi_analyst"
 
 if [ "$(id -u)" -ne 0 ]; then echo "Run as root (or with sudo)."; exit 1; fi
 if [ ! -f "$APP_DIR/execution_engine.py" ]; then

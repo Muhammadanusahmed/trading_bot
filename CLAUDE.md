@@ -364,6 +364,32 @@ Not a single "do everything" AI — a set of small, specialized components
   passed but were skipped for correlation, and an unseen-period table
   (trades, PF, bot total, DD, buy&hold). TON/USDT is not on Binance spot.
   Re-run pending.
+- 2026-12-20: Market analyst + strategy selector + risk manager + paper lab
+  (multi/analyst.py, factors.py, marketdata.py, selector.py, risk_manager.py,
+  lab.py; new service crypto-multi_analyst). Based on a 2020-07..2026-12 weekly
+  backtest of 74 coins incl. delisted ones (project files strategy-data/):
+  momentum and "old record" selection failed out of sample; robust factors
+  were low volatility, low funding, crowd not long, taker-buy trend; BTC held
+  only above its 50-day average beat buy-and-hold on drawdown (-37% vs -75%).
+  Analyst runs once per daily candle, writes data/multi/market_view.json and
+  attention_log.jsonl; decision.py now blocks NEW swing/day entries when the
+  selector says no (market risk-off or coin not in an uptrend). Lab runs 5
+  paper portfolios (btc_hold, btc_trend, robust_rotation, momentum, smart_mix
+  70/30) with 1000 USDT each; report: python -m multi.lab. 33 tests pass.
+- 2026-12-21: BTC bot looked "stuck": it did trade (paper buy 19 Dec 46,905,
+  stop 20 Dec 45,921, -1.15 USDT) but $50 trades barely move a $1000 balance,
+  and keyword news ("SEC nominees confirmed", "AI helps hackers") forced it
+  flat up to 3x a day. User chose: news now only emails and blocks NEW buys
+  for ANOMALY_FLAG_MAX_AGE_MINUTES (news_caution.json -> decision
+  block_new_entry); price shock still forces a sale; NEWS_FORCES_FLAT=true
+  restores the old way. TRADE_AMOUNT_USDT 50 -> 250. 36 tests pass.
+- 2026-12-21: "No trades in 4 hours" check (server, read-only): nothing broken.
+  BTC bot waits for the MA to go flat after its 20 Dec stop-out (wait_for_flat,
+  by design); multi day style has no coins (research failed it); swing entries
+  blocked by the selector (risk-off, BTC -22% vs 50d). Fixed a crash in
+  `python -m multi.lab` (report() had 3 stray lines using undefined names);
+  added test_lab_report_runs. pytest not installed on laptop or server, so the
+  fix was checked by running the report on a copy of the server's lab data.
 
 ## Key decisions and why (read before changing these)
 - **Strategy chosen: trend/momentum (MA crossover)** over mean-reversion or
@@ -404,6 +430,12 @@ Not a single "do everything" AI — a set of small, specialized components
   coin is only bought on a signal candle that closed after the exit.
 - **Multi-coin guards are separate** (`MULTI_DRY_RUN`, `MULTI_USE_TESTNET`)
   so flipping the BTC bot live can't take the multi system live.
+- **Multi-coin strategy choice = today's market, not a coin's past.** The
+  selector picks what may trade from the market regime (BTC vs its 50-day
+  average) and each coin's current trend, plus paper-lab evidence per regime
+  (needs MIN_WEEKS_FOR_EVIDENCE weeks). Never pick strategies per coin from
+  that coin's own backtest: tested 2026-12-20, it fits noise. Alts at most
+  30% of capital (smart_mix).
 
 ## Not yet built
 - Dashboard part 3: an Approve button that turns a backtested lesson rule

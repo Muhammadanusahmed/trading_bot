@@ -40,6 +40,9 @@ ANOMALY_LOG = DATA_DIR / "anomaly_log.jsonl"
 PRICE_LOG = DATA_DIR / "price_history.csv"
 COIN_NEWS_LOG = DATA_DIR / "coin_news.jsonl"
 TRADE_LOG = DATA_DIR / "trade_log.jsonl"
+MARKET_VIEW_FILE = DATA_DIR / "market_view.json"     # written daily by multi/analyst.py
+ATTENTION_LOG = DATA_DIR / "attention_log.jsonl"   # daily news counts + trending, kept for future tests
+LAB_DIR = DATA_DIR / "lab"                          # paper lab state and history
 PAUSE_FILE = DATA_DIR / "PAUSE"        # kill switch: if this file exists, no NEW entries (exits still run)
 
 
@@ -184,3 +187,17 @@ MIN_QUOTE_VOLUME_USDT = _f("MULTI_MIN_QUOTE_VOLUME_USDT", 3_000_000)
 MAX_SPREAD_PERCENT = _f("MULTI_MAX_SPREAD_PERCENT", 0.15)
 MAX_COINS_PER_STYLE = _i("MULTI_MAX_COINS_PER_STYLE", 7)
 MAX_CORRELATION = _f("MULTI_MAX_CORRELATION", 0.85)   # don't pick two coins that move almost the same
+
+# ---------------------------------------------------------------------------
+# Market analyst, strategy selector, risk manager, paper lab (2026-12-20)
+# ---------------------------------------------------------------------------
+ANALYST_CHECK_SECONDS = _i("MULTI_ANALYST_CHECK_SECONDS", 900)   # looks every 15 min; works once per new daily candle
+MARKET_VIEW_MAX_AGE_HOURS = _f("MULTI_MARKET_VIEW_MAX_AGE_HOURS", 36)
+USE_SELECTOR = guard_on("MULTI_USE_SELECTOR")       # decision agent obeys the selector (MULTI_USE_SELECTOR=false turns it off)
+BTC_SLEEVE = _f("MULTI_BTC_SLEEVE", 0.70)          # smart_mix: share of capital for the BTC trend part
+ALT_SLEEVE = _f("MULTI_ALT_SLEEVE", 0.30)          # smart_mix: share for altcoins (never more)
+ALT_COUNT = _i("MULTI_ALT_COUNT", 5)
+MAX_COIN_PERCENT = _f("MULTI_MAX_COIN_PERCENT", 10) # no single altcoin above this % of capital
+MIN_WEEKS_FOR_EVIDENCE = _i("MULTI_MIN_WEEKS_FOR_EVIDENCE", 8)
+LAB_CAPITAL_USDT = _f("MULTI_LAB_CAPITAL_USDT", 1000)
+LAB_COST_PERCENT = _f("MULTI_LAB_COST_PERCENT", 0.15)   # fee + slippage per side, same as the backtest

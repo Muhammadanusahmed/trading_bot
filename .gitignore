@@ -20,6 +20,7 @@ data/
 trade_state.json
 decision.json
 anomaly_flag.json
+news_caution.json
 anomaly_state.json
 error_alert_state.json
 

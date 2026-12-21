@@ -86,3 +86,37 @@ def test_normal_trend_exit_does_not_block(tmp_path, monkeypatch):
     ee.DECISION_FILE.write_text(json.dumps({"timestamp": time.time(), "position": 0, "ma_position": 0, "reason": "t", "anomaly": None}))
     state = ee.run_once(ex, state)
     assert not state["in_position"] and not state.get("wait_for_flat")
+
+
+def test_news_caution_blocks_new_buy_but_keeps_open_trade(tmp_path, monkeypatch):
+    import execution_engine as ee
+    monkeypatch.setattr(ee, "STATE_FILE", tmp_path / "state.json")
+    monkeypatch.setattr(ee, "TRADE_LOG", tmp_path / "log.jsonl")
+    monkeypatch.setattr(ee, "DECISION_FILE", tmp_path / "decision.json")
+    monkeypatch.setattr(ee, "DRY_RUN", True)
+    ex = FakeExchange(100.0)
+
+    def decide(block):
+        ee.DECISION_FILE.write_text(json.dumps({"timestamp": time.time(), "position": 1, "ma_position": 1,
+                                                "reason": "test", "anomaly": None, "block_new_entry": block}))
+
+    state = dict(ee.FLAT_STATE)
+    decide("news caution: SEC nominees")
+    state = ee.run_once(ex, state)
+    assert not state["in_position"]          # no new buy during news caution
+    decide(None)
+    state = ee.run_once(ex, state)
+    assert state["in_position"]              # caution over: buys on the trend signal
+    decide("news caution: hack")
+    state = ee.run_once(ex, state)
+    assert state["in_position"]              # an open trade is NOT sold on news
+
+
+def test_news_caution_file_read_by_decision_agent(tmp_path, monkeypatch):
+    import decision_agent as da
+    monkeypatch.setattr(da, "NEWS_CAUTION_FILE", tmp_path / "news_caution.json")
+    assert da.news_caution() is None
+    da.NEWS_CAUTION_FILE.write_text(json.dumps({"reason": "News keyword match", "details": "x", "timestamp": time.time()}))
+    assert da.news_caution()["details"] == "x"
+    da.NEWS_CAUTION_FILE.write_text(json.dumps({"reason": "News keyword match", "details": "x", "timestamp": time.time() - 7200}))
+    assert da.news_caution() is None

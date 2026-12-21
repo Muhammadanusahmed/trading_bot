@@ -484,6 +484,8 @@ def run_once(exchange, state):
 
     if desired_position == 1 and not state["in_position"] and state.get("wait_for_flat"):
         print(f"Waiting for a fresh trend signal before buying again ({state.get('wait_reason', 'stopped out earlier')}).")
+    elif desired_position == 1 and not state["in_position"] and decision.get("block_new_entry"):
+        print(f"Trend says buy, but new buys are paused: {decision['block_new_entry']}")
     elif desired_position == 1 and not state["in_position"]:
         enter_position(exchange, state, price, decision["reason"])
     elif desired_position == 0 and state["in_position"]:

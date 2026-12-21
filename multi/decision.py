@@ -19,6 +19,7 @@ never places orders, multi/execution.py never computes signals.
 Run: python -m multi.decision
 """
 
+import calendar
 import json
 import time
 
@@ -26,7 +27,8 @@ import ccxt
 
 from agent_status import append_jsonl, heartbeat
 from email_utils import alert_error
-from multi import config
+from multi import config, selector
+from multi.lab import load_weeks
 from multi.strategies import BAR_SECONDS, TIMEFRAME, atr, bars_needed, entry_signals
 
 import pandas as pd
@@ -55,6 +57,31 @@ def active_flags(now=None):
     if market and now - market.get("timestamp", 0) > max_age:
         market = None
     return coins, market
+
+
+def load_market_view(now=None):
+    """market_view.json from multi/analyst.py if it is fresh, else None (selector then stays out of the way)."""
+    now = now or time.time()
+    try:
+        view = json.loads(config.MARKET_VIEW_FILE.read_text())
+    except (OSError, ValueError):
+        return None
+    try:
+        made = calendar.timegm(time.strptime(view["generated_at"], "%Y-%m-%d %H:%M:%S"))
+    except (KeyError, ValueError):
+        return None
+    return view if now - made <= config.MARKET_VIEW_MAX_AGE_HOURS * 3600 else None
+
+
+def selector_block(style, symbol, view, lab_weeks):
+    """Reason the strategy selector refuses a NEW entry for this coin/style, or None."""
+    if not config.USE_SELECTOR:
+        return None
+    if view is None:
+        return None   # no fresh market view: old behaviour (logged in decisions.json as selector: "no market view")
+    coin = (view.get("coins") or {}).get(symbol) or {}
+    ok, why = selector.entry_allowed(f"{style}_breakout", view.get("market") or {}, coin.get("regime"), lab_weeks)
+    return None if ok else f"selector: {why}"
 
 
 def coin_headlines(now=None):
@@ -120,6 +147,8 @@ def decide(exchange, now=None):
         return None
     coin_flags, market_flag = active_flags(now)
     news = coin_headlines(now)
+    view = load_market_view(now)
+    lab_weeks = load_weeks()
     items, errors = {}, []
     for style, picks in (selection.get("styles") or {}).items():
         params = (selection.get("params") or {}).get(style)
@@ -141,6 +170,9 @@ def decide(exchange, now=None):
                     item["exit_now"] = item["blocked"]
             elif market_flag:
                 item["blocked"] = f"market caution - {market_flag.get('reason')}: {market_flag.get('details', '')[:200]}"
+            else:
+                item["blocked"] = selector_block(style, symbol, view, lab_weeks)
+            item["coin_regime"] = ((view or {}).get("coins") or {}).get(symbol, {}).get("regime")
             item["headlines"] = news.get(symbol, [])
             item["score"] = pick.get("score", 0)   # execution tries the best-ranked coin first
             items[f"{style}:{symbol}"] = item
@@ -150,7 +182,9 @@ def decide(exchange, now=None):
                     **{k: v for k, v in item.items() if k not in ("params", "headlines")},
                 })
     decision = {"timestamp": now, "selection_generated_at": selection.get("generated_at"),
-                "market_flag": market_flag, "items": items, "errors": errors}
+                "market_flag": market_flag, "items": items, "errors": errors,
+                "selector": (("on, market " + ("risk-on" if view["market"].get("risk_on") else "risk-off") + f" as of {view.get('as_of')}")
+                             if view and config.USE_SELECTOR else ("off" if not config.USE_SELECTOR else "no market view"))}
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
     tmp = config.DECISIONS_FILE.with_suffix(".tmp")
     tmp.write_text(json.dumps(decision, indent=2))
