@@ -139,6 +139,31 @@ Persistent=true
 [Install]
 WantedBy=timers.target
 EOF
+# nightly report (23:00 Pakistan time): only emails when there were trades or important events
+cat > /etc/systemd/system/crypto-daily_report.service <<EOF
+[Unit]
+Description=Crypto trend bot - nightly report email
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=bot
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$ENV_FILE
+ExecStart=$APP_DIR/.venv/bin/python -u daily_report.py
+EOF
+cat > /etc/systemd/system/crypto-daily_report.timer <<EOF
+[Unit]
+Description=Crypto trend bot - nightly report at 23:00 PKT
+
+[Timer]
+OnCalendar=*-*-* 18:00:00 UTC
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
 # multi-coin services run as python modules (python -m multi.<name>)
 for svc in $MULTI_SERVICES; do
     cat > "/etc/systemd/system/crypto-$svc.service" <<EOF
@@ -171,6 +196,7 @@ fi
 
 for svc in $SERVICES; do systemctl enable -q "crypto-$svc"; systemctl restart "crypto-$svc"; done
 systemctl enable -q --now crypto-backup_reminder.timer
+systemctl enable -q --now crypto-daily_report.timer
 
 if grep -q "^MULTI_ENABLED=true" "$ENV_FILE"; then
     if [ ! -f "$APP_DIR/data/multi/selection.json" ]; then

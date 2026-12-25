@@ -30,8 +30,8 @@ def flag_on(name, default):
     return default if v not in ("true", "false") else v == "true"
 
 
-# 2026-12-25 (user): one email per paper buy and per paper sell
-PAPER_TRADE_EMAIL = flag_on("PAPER_TRADE_EMAIL", True)
+# per-trade [PAPER] emails: off since 2026-12-25 (user prefers the nightly report, daily_report.py)
+PAPER_TRADE_EMAIL = flag_on("PAPER_TRADE_EMAIL", False)
 _ERROR_STATE_FILE = Path(__file__).parent / "error_alert_state.json"
 EMAIL_LOG = Path(__file__).parent / "data" / "email_log.jsonl"
 

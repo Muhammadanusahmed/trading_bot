@@ -411,7 +411,16 @@ Not a single "do everything" AI — a set of small, specialized components
   reason, P/L USDT and %, fees, balance); never raises. Kept: price shock,
   coin news/moves, stop warnings, errors, backup reminder, LIVE emails.
   tests/conftest.py stops any test from sending mail. 46 tests pass.
-  User wants a daily digest email later (not built).
+  Same day, user changed it: per-trade [PAPER] emails OFF (PAPER_TRADE_EMAIL
+  default now false), replaced by `daily_report.py` (timer
+  crypto-daily_report, 18:00 UTC = 23:00 PKT, DAILY_REPORT_EMAIL=true). It
+  emails ONLY if since the last report there was a buy/sell in either bot
+  (paper or live) or an important event (price shock, stop-loss hit, agent
+  error; news flags are left out as they are often false alarms). Content:
+  trades (bot/style, coin, buy/sell price+time, reason, P/L, fees), open
+  trades with current P/L and stop, balances, events. data/daily_report_state.json
+  stops a second email for the same day. Goal (user): every bot email is worth
+  reading. 50 tests pass.
 
 ## Key decisions and why (read before changing these)
 - **Strategy chosen: trend/momentum (MA crossover)** over mean-reversion or
