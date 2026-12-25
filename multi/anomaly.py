@@ -45,7 +45,7 @@ _last_email = {}
 def watched_symbols():
     syms = {"BTC/USDT"}
     if config.SELECTION_FILE.exists():
-        sel = json.loads(config.SELECTION_FILE.read_text())
+        sel = config.apply_day_override(json.loads(config.SELECTION_FILE.read_text()))
         for picks in (sel.get("styles") or {}).values():
             syms.update(p["symbol"] for p in picks)
     return sorted(syms)

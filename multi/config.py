@@ -194,6 +194,29 @@ MAX_CORRELATION = _f("MULTI_MAX_CORRELATION", 0.85)   # don't pick two coins tha
 ANALYST_CHECK_SECONDS = _i("MULTI_ANALYST_CHECK_SECONDS", 900)   # looks every 15 min; works once per new daily candle
 MARKET_VIEW_MAX_AGE_HOURS = _f("MULTI_MARKET_VIEW_MAX_AGE_HOURS", 36)
 USE_SELECTOR = guard_on("MULTI_USE_SELECTOR")       # decision agent obeys the selector (MULTI_USE_SELECTOR=false turns it off)
+# PAPER-ONLY experiment (2026-12-25, user choice): trade day style on these coins even
+# though none passed research (uses selection.json's day params). Ignored unless
+# MULTI_DRY_RUN is on. Empty = off.
+DAY_FORCE_COINS = [s.strip().upper() for s in os.environ.get("MULTI_DAY_FORCE_COINS", "").split(",") if s.strip()]
+
+
+def apply_day_override(selection):
+    """Paper-only experiment: MULTI_DAY_FORCE_COINS fills the day list even though no coin
+    passed research. Never applies outside MULTI_DRY_RUN, never adds meme/unknown coins."""
+    coins = DAY_FORCE_COINS
+    if not coins or not DRY_RUN:
+        return selection
+    if not (selection.get("params") or {}).get("day"):
+        return selection
+    picks = [{"symbol": s, "score": 0.0, "forced": True} for s in coins
+             if s in UNIVERSE and s.split("/")[0] not in MEME_BLOCKLIST]
+    selection = dict(selection)
+    selection["styles"] = dict(selection.get("styles") or {})
+    selection["styles"]["day"] = picks
+    selection["day_forced"] = True
+    return selection
+
+
 BTC_SLEEVE = _f("MULTI_BTC_SLEEVE", 0.70)          # smart_mix: share of capital for the BTC trend part
 ALT_SLEEVE = _f("MULTI_ALT_SLEEVE", 0.30)          # smart_mix: share for altcoins (never more)
 ALT_COUNT = _i("MULTI_ALT_COUNT", 5)

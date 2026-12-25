@@ -492,6 +492,7 @@ PAGES.multi = async () => {
   const noCoins = Object.entries(d.selected).filter(([, v]) => !v.length).map(([b]) => BUCKET_NAMES[b]);
   const banner = [];
   if (!d.mode.enabled) banner.push(`Multi-coin bot abhi <b>band</b> hai (MULTI_ENABLED=false). Jab chalu hoga to yahan numbers aane lagenge.`);
+  if (d.experiment) banner.push(`<b>Paper: filters off (experiment)</b> - ${esc(d.experiment)}. Ye asli plan ka imtihan nahi hai.`);
   if (noCoins.length) banner.push(`<b>${esc(noCoins.join(", "))}</b>: research mein koi coin pass nahi hua, is liye ye hissa trade nahi karega (Research tab dekhein).`);
 
   const posRows = d.positions.map((p) => `

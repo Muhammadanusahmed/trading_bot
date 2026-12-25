@@ -39,7 +39,8 @@ NEWS_LOOKBACK_HOURS = 6
 def load_selection():
     if not config.SELECTION_FILE.exists():
         return None
-    return json.loads(config.SELECTION_FILE.read_text())
+    return config.apply_day_override(json.loads(config.SELECTION_FILE.read_text()))
+
 
 
 def active_flags(now=None):
@@ -183,6 +184,10 @@ def decide(exchange, now=None):
                 })
     decision = {"timestamp": now, "selection_generated_at": selection.get("generated_at"),
                 "market_flag": market_flag, "items": items, "errors": errors,
+                "experiment": ("paper: filters off (day coins forced"
+                               + (", selector off" if not config.USE_SELECTOR else "") + ")")
+                              if selection.get("day_forced") else
+                              ("paper: selector off" if not config.USE_SELECTOR else None),
                 "selector": (("on, market " + ("risk-on" if view["market"].get("risk_on") else "risk-off") + f" as of {view.get('as_of')}")
                              if view and config.USE_SELECTOR else ("off" if not config.USE_SELECTOR else "no market view"))}
     config.DATA_DIR.mkdir(parents=True, exist_ok=True)
@@ -199,6 +204,12 @@ def decide(exchange, now=None):
 if __name__ == "__main__":
     exchange = getattr(ccxt, config.EXCHANGE)({"options": {"fetchMarkets": ["spot"]}, "enableRateLimit": True})
     print(f"Multi-coin decision agent, every {config.DECISION_INTERVAL_SECONDS}s")
+    if config.DAY_FORCE_COINS and config.DRY_RUN:
+        print(f"PAPER EXPERIMENT: day coins forced (research gate off): {config.DAY_FORCE_COINS}")
+    elif config.DAY_FORCE_COINS:
+        print("MULTI_DAY_FORCE_COINS ignored: only allowed with MULTI_DRY_RUN on")
+    if not config.USE_SELECTOR:
+        print("Selector OFF (MULTI_USE_SELECTOR=false): risk-off / coin regime do not block entries")
     while True:
         try:
             d = decide(exchange)

@@ -390,6 +390,18 @@ Not a single "do everything" AI — a set of small, specialized components
   `python -m multi.lab` (report() had 3 stray lines using undefined names);
   added test_lab_report_runs. pytest not installed on laptop or server, so the
   fix was checked by running the report on a copy of the server's lab data.
+- 2026-12-25: Paper experiment, user's choice ("filters off" so the multi bot
+  trades; accepted it no longer tests the real plan). Server env:
+  MULTI_USE_SELECTOR=false (risk-off / coin regime no longer block entries)
+  and new MULTI_DAY_FORCE_COINS=ETH,SOL,XRP,BNB,NEAR /USDT (top 30d volume
+  ex-BTC): config.apply_day_override fills the day list with them using
+  selection.json's day params (= research set 5, least bad: -0.29%/trade,
+  PF 0.52). Only with MULTI_DRY_RUN on, meme/unknown coins dropped; used by
+  decision.py and anomaly.py. Loss limits, sizing, stops unchanged. Expect day
+  trades to lose to fees (research). decisions.json "experiment" field ->
+  dashboard banner "Paper: filters off (experiment)". Revert: remove both env
+  lines (or MULTI_USE_SELECTOR=true, MULTI_DAY_FORCE_COINS=) and restart
+  crypto-multi_*. 39 tests pass (pytest run on the server from /tmp).
 
 ## Key decisions and why (read before changing these)
 - **Strategy chosen: trend/momentum (MA crossover)** over mean-reversion or

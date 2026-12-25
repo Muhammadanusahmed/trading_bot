@@ -162,3 +162,25 @@ def test_lab_report_runs(tmp_data, capsys):
     lab.report()
     out = capsys.readouterr().out
     assert "btc_trend_daily" in out and "weeks recorded" in out
+
+
+SEL = {"params": {"day": {"breakout_bars": 16}, "swing": {"breakout_bars": 10}},
+       "styles": {"day": [], "swing": [{"symbol": "C1/USDT", "score": 0.5}]}}
+
+
+def test_day_force_coins_fill_day_list_in_paper(monkeypatch):
+    monkeypatch.setattr(config, "DRY_RUN", True)
+    monkeypatch.setattr(config, "DAY_FORCE_COINS", ["C0/USDT", "C2/USDT", "DOGE/USDT", "NOPE/USDT"])
+    out = config.apply_day_override(SEL)
+    assert [p["symbol"] for p in out["styles"]["day"]] == ["C0/USDT", "C2/USDT"]   # meme/unknown dropped
+    assert out["styles"]["swing"] == SEL["styles"]["swing"] and out["day_forced"]
+    assert SEL["styles"]["day"] == []   # original not mutated
+
+
+def test_day_force_coins_ignored_unless_dry_run(monkeypatch):
+    monkeypatch.setattr(config, "DAY_FORCE_COINS", ["C0/USDT"])
+    monkeypatch.setattr(config, "DRY_RUN", False)
+    assert config.apply_day_override(SEL) is SEL
+    monkeypatch.setattr(config, "DRY_RUN", True)
+    monkeypatch.setattr(config, "DAY_FORCE_COINS", [])
+    assert config.apply_day_override(SEL) is SEL

@@ -89,6 +89,18 @@ def selection():
     return dr.read_json(MULTI_DIR / "selection.json") or {}
 
 
+def selected_coins(buckets):
+    """Coins each bucket watches. The decision agent's list wins (it includes the paper
+    experiment's forced day coins); selection.json is the fallback."""
+    items = (dr.read_json(MULTI_DIR / "decisions.json") or {}).get("items") or {}
+    out = {b: [p.get("symbol") for p in (selection().get("styles") or {}).get(b, [])] for b in buckets}
+    for b in buckets:
+        live = [v.get("symbol") for v in items.values() if v.get("style") == b]
+        if live:
+            out[b] = live
+    return out
+
+
 def _price_csv_header(path):
     try:
         with open(path) as f:
@@ -332,7 +344,8 @@ def overview(bucket="total", period="all"):
         "coins": per_coin(closed, positions),
         "trades": [_public_trade(t) for t in closed[::-1][:100]],
         "buy_hold": buy_hold(buckets, start, period_pnl, equity_at_start, closed, positions),
-        "selected": {b: [p.get("symbol") for p in (selection().get("styles") or {}).get(b, [])] for b in buckets},
+        "selected": selected_coins(buckets),
+        "experiment": (dr.read_json(MULTI_DIR / "decisions.json") or {}).get("experiment"),
         "compare": compare_bots(start) if bucket == "total" else None,
         "max_open": {b: int(dr.env_float(*MAX_OPEN_DEFAULT[b])) for b in buckets},
     }
