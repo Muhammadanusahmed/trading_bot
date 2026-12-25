@@ -122,7 +122,8 @@ def decide(exchange):
         "reason": reason,
         "anomaly": anomaly,
         # no NEW buy while set; an open trade is kept (its stop-loss protects it)
-        "block_new_entry": (f"news caution: {caution['details'][:200]}" if caution and not anomaly else None),
+        "block_new_entry": (f"{'news caution' if caution.get('reason', '').startswith('News') else 'caution - ' + caution.get('reason', '')}: "
+                            f"{caution['details'][:200]}" if caution and not anomaly else None),
         "recent_headlines_considered": headlines,
     }
     DECISION_FILE.write_text(json.dumps(decision, indent=2))

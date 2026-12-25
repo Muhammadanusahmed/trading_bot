@@ -8,10 +8,10 @@ data/multi/anomaly_flags.json for multi/decision.py:
    "market": {"reason", "details", "timestamp"} or null}
 
 What raises a flag (each lasts MULTI_FLAG_MAX_AGE_MINUTES, default 60):
-- a coin DROPS >= MULTI_PRICE_SHOCK_PERCENT in MULTI_PRICE_WINDOW_MINUTES
+- a coin DROPS >= PRICE_SHOCK_PERCENT (3) in PRICE_WINDOW_MINUTES (5), same for every coin
     -> that coin: close any position + no new entry (force_exit)
 - a coin JUMPS that much -> that coin: no new entry (don't chase a pump)
-- BTC drops >= MULTI_BTC_SHOCK_PERCENT -> market caution: no new entries
+- BTC drops >= PRICE_SHOCK_PERCENT -> market caution: no new entries
   on any coin (open positions keep their stop-losses)
 - a headline with a risk keyword (whole words, news_filter.py) that NAMES
   a coin -> that coin: close + no new entry
@@ -122,7 +122,7 @@ def check_prices(exchange, flags, windows, symbols):
             if sym == "BTC/USDT":
                 raise_flag(flags, "market", "BTC price shock", text)
         else:
-            raise_flag(flags, sym, "Price spike (jump)", text, force_exit=False)
+            raise_flag(flags, sym, "Price spike (jump)", text, force_exit=False, email=False)   # never sells; nightly report only
         w.clear()
         w.append((now, price))
 
@@ -160,7 +160,8 @@ if __name__ == "__main__":
     seen = json.loads(STATE_FILE.read_text()).get("seen", []) if STATE_FILE.exists() else []
     windows, last_news = {}, 0
     print("Multi-coin anomaly detector starting")
-    print(f"Emails: market-wide news={MARKET_NEWS_EMAIL}, coin news / price shock=True")
+    print(f"Emails: market-wide news={MARKET_NEWS_EMAIL}, coin news / price drop=True, price jump=False")
+    print(f"Price rule (all coins): drop >= {config.PRICE_SHOCK_PERCENT}% in {config.PRICE_WINDOW_MINUTES} min sells; jump only blocks new buys; BTC drop blocks the whole market")
     while True:
         try:
             symbols = watched_symbols()

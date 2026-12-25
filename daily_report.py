@@ -101,14 +101,14 @@ def collect(since, until):
             events.append((t["timestamp"], f"Stop-loss lag gaya: {t['bot']} {t.get('symbol')} @ {_n(t.get('price'), 'p')}"))
 
     for r in _jsonl(DATA / "anomaly_log.jsonl"):
-        if inside(r.get("timestamp")) and r.get("reason") == "Price shock":
-            events.append((r["timestamp"], f"BTC price shock: {(r.get('details') or '').splitlines()[0][:160] if r.get('details') else ''}"))
+        if inside(r.get("timestamp")) and r.get("reason") in ("Price shock", "Price jump"):
+            events.append((r["timestamp"], f"BTC {r.get('reason').lower()}: {(r.get('details') or '').splitlines()[0][:160] if r.get('details') else ''}"))
     for r in _jsonl(MULTI / "anomaly_log.jsonl"):
         if not inside(r.get("timestamp")):
             continue
         # price shocks only: news flags are often false alarms, and if a coin the bot
         # held was closed because of news, that sale is already in the trades list
-        if "shock" in (r.get("reason") or "").lower():
+        if any(w in (r.get("reason") or "").lower() for w in ("shock", "spike")):
             events.append((r["timestamp"], f"{r.get('scope')}: {r.get('reason')} - {(r.get('details') or '').splitlines()[0][:140]}"))
     for r in _jsonl(DATA / "email_log.jsonl"):
         if inside(r.get("time") or r.get("timestamp")) and "hit an error" in (r.get("subject") or ""):

@@ -421,6 +421,14 @@ Not a single "do everything" AI — a set of small, specialized components
   trades with current P/L and stop, balances, events. data/daily_report_state.json
   stops a second email for the same day. Goal (user): every bot email is worth
   reading. 50 tests pass.
+- 2026-12-25: One sudden-move rule for every coin (user's choice). Shared env
+  PRICE_SHOCK_PERCENT=3 / PRICE_WINDOW_MINUTES=5 (multi's own MULTI_PRICE_*
+  and MULTI_BTC_SHOCK_PERCENT, alt default 4%, removed). Drop >= 3% in 5 min:
+  sell that coin + no new buys 1h + email (BTC bot: anomaly_flag.json; multi:
+  force_exit). Jump >= 3%: never sells (the BTC bot used to sell on a jump),
+  only blocks new buys on that coin 1h (BTC bot: news_caution.json with reason
+  "Price jump"), no email, listed in the nightly report. A BTC drop still
+  blocks new buys on every coin in the multi bot. 56 tests pass.
 
 ## Key decisions and why (read before changing these)
 - **Strategy chosen: trend/momentum (MA crossover)** over mean-reversion or
@@ -459,6 +467,10 @@ Not a single "do everything" AI — a set of small, specialized components
   coin and blocks it; a severe keyword with no coin (or BTC) only blocks new
   entries market-wide (no forced exits, stops protect). After any exit a
   coin is only bought on a signal candle that closed after the exit.
+- **Sudden price moves: one rule for all coins** (user, 2026-12-25): sell only
+  on a sudden DROP; a sudden JUMP only pauses new buys. Same threshold for BTC
+  and alts in both bots (PRICE_SHOCK_PERCENT / PRICE_WINDOW_MINUTES). Don't give
+  BTC or any coin a special threshold without asking the user.
 - **Multi-coin guards are separate** (`MULTI_DRY_RUN`, `MULTI_USE_TESTNET`)
   so flipping the BTC bot live can't take the multi system live.
 - **Multi-coin strategy choice = today's market, not a coin's past.** The

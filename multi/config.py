@@ -159,9 +159,10 @@ NEWS_INTERVAL_SECONDS = _i("MULTI_NEWS_INTERVAL_SECONDS", 900)
 ANOMALY_INTERVAL_SECONDS = _i("MULTI_ANOMALY_INTERVAL_SECONDS", 60)
 
 # anomaly settings (alts move more than BTC, so the default shock is wider)
-PRICE_WINDOW_MINUTES = _i("MULTI_PRICE_WINDOW_MINUTES", 5)
-PRICE_SHOCK_PERCENT = _f("MULTI_PRICE_SHOCK_PERCENT", 4.0)
-BTC_SHOCK_PERCENT = _f("MULTI_BTC_SHOCK_PERCENT", 3.0)
+# one rule for every coin (user, 2026-12-25): shared with the BTC bot's anomaly_detector.py
+PRICE_WINDOW_MINUTES = _i("PRICE_WINDOW_MINUTES", 5)
+PRICE_SHOCK_PERCENT = _f("PRICE_SHOCK_PERCENT", 3.0)
+BTC_SHOCK_PERCENT = PRICE_SHOCK_PERCENT
 FLAG_MAX_AGE_MINUTES = _i("MULTI_FLAG_MAX_AGE_MINUTES", 60)
 # market-wide news (no coin named) only blocks new entries for these severe words
 SEVERE_MARKET_WORDS = {"SEC", "ban", "sanction", "collapse", "insolvency", "seize", "halt", "crash", "hack", "exploit"}

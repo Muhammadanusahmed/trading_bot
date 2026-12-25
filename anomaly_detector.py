@@ -119,12 +119,16 @@ def check_price_shock(exchange, price_history):
         oldest_price = price_history[0][1]
         change_percent = (price - oldest_price) / oldest_price * 100
         if abs(change_percent) >= PRICE_SHOCK_PERCENT:
-            direction = "dropped" if change_percent < 0 else "jumped"
-            raise_alert(
-                "Price shock",
-                f"{SYMBOL} {direction} {abs(change_percent):.1f}% in the last "
-                f"{PRICE_WINDOW_MINUTES} minutes (now {price:.2f}).",
-            )
+            # one rule for every coin (user, 2026-12-25): a sudden DROP sells and
+            # blocks new buys for an hour (+ email); a sudden JUMP never sells, it
+            # only blocks new buys for an hour (no email, shown in the nightly report)
+            text = (f"{SYMBOL} {'dropped' if change_percent < 0 else 'jumped'} {abs(change_percent):.1f}% in the last "
+                    f"{PRICE_WINDOW_MINUTES} minutes (now {price:.2f}).")
+            if change_percent < 0:
+                raise_alert("Price shock", text)
+            else:
+                raise_alert("Price jump", text, force_flat=False, email=False)
+                NEWS_CAUTION_FILE.write_text(json.dumps({"reason": "Price jump", "details": text, "timestamp": time.time()}))
             price_history.clear()
             price_history.append((now, price))
 
@@ -183,7 +187,8 @@ if __name__ == "__main__":
     last_news_check = 0
 
     print(f"Watching {SYMBOL} on {EXCHANGE} for price/volume/news anomalies...")
-    print(f"Emails: volume spike={VOLUME_SPIKE_EMAIL}, news keyword={NEWS_EMAIL}, price shock=True")
+    print(f"Emails: volume spike={VOLUME_SPIKE_EMAIL}, news keyword={NEWS_EMAIL}, price drop=True, price jump=False")
+    print(f"Price rule: drop >= {PRICE_SHOCK_PERCENT}% in {PRICE_WINDOW_MINUTES} min sells; jump only blocks new buys")
 
     while True:
         try:
