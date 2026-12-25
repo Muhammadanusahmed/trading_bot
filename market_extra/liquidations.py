@@ -176,7 +176,7 @@ def _make(session, bybit_symbols):
                 raise Blocked("Binance futures websocket connects but sends nothing to this server "
                               "(spot streams work). OKX + Bybit still record liquidations.")
         try:
-            ws = await _connect(session, BINANCE_WS, heartbeat=60)
+            ws = await _connect(session, BINANCE_WS)          # no aiohttp heartbeat: its ping timeout could leave receive() hanging
         except asyncio.TimeoutError:
             check_silent()
             raise TimeoutError("connect timed out")
