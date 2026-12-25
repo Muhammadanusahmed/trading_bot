@@ -3,11 +3,12 @@
 
 const TZ = "Asia/Karachi";
 const REFRESH_MS = 30000;
+// 2026-12-26 (user): BTC bot page removed; Agents, Multi sehat, Situation and Emails
+// are one "System health" page now
 const TABS = [
-  ["multi", "Multi-coin"], ["research", "Research"], ["mhealth", "Multi sehat"],
-  ["home", "BTC bot"], ["charts", "Charts"], ["trades", "Trades"], ["agents", "Agents"],
-  ["market", "Market"], ["decisions", "Decisions"], ["learning", "Seekhna"],
-  ["health", "Situation"], ["emails", "Emails"], ["settings", "Settings"],
+  ["multi", "Multi-coin"], ["system", "System health"], ["research", "Research"],
+  ["charts", "Charts"], ["trades", "Trades"], ["market", "Market"], ["decisions", "Decisions"],
+  ["learning", "Seekhna"], ["settings", "Settings"],
 ];
 const state = { tab: "multi", period: "day", range: "7d", emailFilter: "all", emailSearch: "", decisionsOnlyChanges: false, charts: {},
   mBucket: "total", mPeriod: "all", researchStyle: "swing" };
@@ -482,10 +483,23 @@ function pnlBars(id, rows) {
 }
 
 PAGES.multi = async () => {
-  const [d, learn] = await Promise.all([
+  const [d, learn, w] = await Promise.all([
     api(`/api/multi/overview?bucket=${state.mBucket}&period=${state.mPeriod}`),
     api("/api/learning").catch(() => null),
+    api("/api/wallet").catch(() => null),
   ]);
+  const walletRows = w ? w.rows.map((r) => `
+    <tr><td><b>${esc(r.coin)}</b><div class="meta">${esc(r.parts.map((p) => `${p.bot}: ${num(p.amount, r.coin === "USDT" ? 2 : 6)}`).join(" · "))}</div></td>
+      <td>${num(r.amount, r.coin === "USDT" ? 2 : 6)}</td>
+      <td>${r.price == null ? "–" : usd(r.price, r.price >= 1 ? 2 : 4)}</td>
+      <td><b>${usd(r.value_usdt)}</b></td>
+      <td>${r.share_percent == null ? "–" : num(r.share_percent, 1) + "%"}</td></tr>`).join("") : "";
+  const walletHtml = w ? `
+      <div class="card span-12"><div class="card-head"><h2>Mere coins (dono bots, ${esc(when(w.as_of))})</h2>
+        <span class="sub">Kul ${usd(w.total_usdt)} · lagaye ${usd(w.invested_usdt, 0)} · <span class="${cls(w.pnl_usdt)}">${signedUsd(w.pnl_usdt)} (${pct(w.pnl_percent)})</span></span></div>
+        <div class="table-wrap"><table><tr><th>Coin</th><th>Kitne coin</th><th>Ek coin ki qeemat</th><th>Kul qeemat (USDT)</th><th>Hissa</th></tr>${walletRows}
+          <tr><td><b>Total</b></td><td></td><td></td><td><b>${usd(w.total_usdt)}</b></td><td>100%</td></tr></table></div>
+        <div class="meta">${esc(w.note)}</div></div>` : "";
   setMode({ ...d.mode, label: `MULTI ${d.mode.label}` });
   const m = d.money, st = d.stats, dd = d.drawdown;
   const pname = PERIOD_NAMES[d.period];
@@ -559,6 +573,7 @@ PAGES.multi = async () => {
   return {
     html: `
     <div class="grid">
+      ${walletHtml}
       <div class="card span-12"><div class="card-head" style="margin:0">
         ${segHtml("mBucket", state.mBucket, [["day", "Day trading"], ["swing", "Weekly"], ["total", "Total"]])}
         ${segHtml("mPeriod", state.mPeriod, [["today", "Aaj"], ["week", "Is hafta"], ["all", "Shuru se"]])}
@@ -671,6 +686,60 @@ PAGES.mhealth = async () => {
       <div class="card span-4"><h2>Signal aaya magar trade nahi hui: kyun</h2>${skips ? `<div class="kv">${skips}</div>` : `<div class="empty">Koi signal chhora nahi gaya.</div>`}</div>
       <div class="card span-8"><h2>Aakhri chhore gaye signals</h2><div class="table-wrap"><table><tr><th>Time</th><th>Coin</th><th>Hissa</th><th>Wajah</th></tr>${skipRows || `<tr><td colspan="4" class="empty">–</td></tr>`}</table></div></div>
       <div class="card span-12"><h2>Coins ki news</h2><div class="list">${news || `<div class="empty">Abhi koi coin news record nahi hui.</div>`}</div></div>
+    </div>`,
+  };
+};
+
+PAGES.system = async () => {
+  const h = await api("/api/system");
+  const m = h.multi;
+  const order = { bad: 0, warn: 1, info: 2, good: 3 };
+  const icon = { bad: "Masla", warn: "Dhyan", info: "Info", good: "Theek" };
+  const statusCls = (s) => (s === "Active" ? "good" : s === "Error" ? "warn" : s === "Off" || s === "Not installed" ? "info" : "bad");
+  const agentCard = (a) => `
+    <div class="card span-6">
+      <div class="card-head"><h3>${esc(a.agent)} <span class="sub">· ${esc(a.bot)}</span></h3>${pill(statusCls(a.status), a.status)}</div>
+      <p style="margin:4px 0 8px">${esc(a.info)}</p>
+      ${a.doing && a.doing !== a.role ? `<p><b>Abhi:</b> ${esc(a.doing)}</p>` : ""}
+      <div class="kv">
+        <div>Aakhri run</div><div>${when(a.last_run)} (${esc(ago(a.last_run))})</div>
+        <div>Har kitni der baad</div><div>${Math.round(a.interval_seconds / 60) || "<1"} min</div>
+        <div>Runs / errors</div><div>${a.runs ?? "–"} / ${a.errors ?? "–"}</div>
+        <div>Restarts</div><div>${a.restarts ?? "–"}</div>
+      </div>
+      ${a.last_error ? `<details style="margin-top:8px"><summary>Aakhri error (${esc(when(a.last_error_time))})</summary><pre style="white-space:pre-wrap;font-size:12.5px">${esc(a.last_error)}</pre></details>` : ""}
+    </div>`;
+  const checks = h.checks.slice().sort((a, b) => order[a.level] - order[b.level]).map((c) => `
+    <div class="row"><div style="width:70px">${pill(c.level, icon[c.level])}</div><div class="main"><div class="title">${esc(c.title)} <span class="sub">· ${esc(c.bot)}</span></div><div class="meta" style="font-size:13.5px">${esc(c.detail)}</div></div></div>`).join("");
+  const timers = h.timers.map((t) => `
+    <div class="row"><div class="main"><div class="title">${esc(t.title)}</div><div class="meta">${esc(t.info)}</div>
+      ${t.state ? `<div class="meta">Aakhri dafa: ${esc(t.state.last_day || "–")} · ${esc({ sent: "email bheji", quiet: "kuch nahi hua, email nahi", off: "band", already: "pehle ho chuki" }[t.state.last_status] || t.state.last_status || "–")}</div>` : ""}</div></div>`).join("");
+  const flags = m.flags.map((f) => `<div class="row"><div class="main"><div class="title">${esc(f.scope)}: ${esc(f.reason)} ${f.force_exit ? pill("bad", "trade band ki") : pill("warn", "nayi buy band")}</div><div class="meta">${esc(when(f.until))} tak</div><div class="meta" style="white-space:pre-wrap">${esc(f.details)}</div></div></div>`).join("");
+  const alerts = m.alerts.slice(0, 15).map((a) => `<div class="row"><div class="main"><div class="title">${esc(a.scope)}: ${esc(a.reason)} ${a.force_exit ? pill("bad", "bahar nikla") : a.scope === "info" ? pill("info", "sirf record") : pill("warn", "buy roki")}</div><div class="meta">${esc(when(a.time))}</div><div class="meta" style="white-space:pre-wrap">${esc(a.details)}</div></div></div>`).join("");
+  const skips = m.skip_counts.map((s) => `<div>${esc(s.reason)}</div><div>${s.count}</div>`).join("");
+  const statusPill = (s) => pill(s === "sent" ? "good" : s === "failed" ? "bad" : "warn", s === "sent" ? "Gayi" : s === "failed" ? "Fail" : "Nahi bheji");
+  const emails = h.emails.map((e) => `<div class="row"><div class="main"><div class="title">${esc(e.subject)}</div><div class="meta">${esc(when(e.time))} · ${esc(e.agent || "")}</div>${e.error ? `<div class="meta neg">${esc(e.error)}</div>` : ""}</div><div class="side">${statusPill(e.status)}</div></div>`).join("");
+  const c = h.counts;
+  const btcAgents = h.agents.filter((a) => a.bot === "BTC bot").map(agentCard).join("");
+  const multiAgents = h.agents.filter((a) => a.bot !== "BTC bot").map(agentCard).join("");
+  const bk = m.backup;
+  return {
+    html: `<div class="grid">
+      <div class="card stat span-3"><div class="label">Agents</div><div class="value" style="font-size:22px">${c.Active} / ${h.agents.length} chal rahe</div><div class="delta sub">Error ${c.Error} · Ruke ${c.Stopped + c.Pending}</div></div>
+      <div class="card stat span-3"><div class="label">Multi-coin nayi trades</div><div class="value" style="font-size:20px">${m.paused ? "Ruki hui (PAUSE)" : flags ? "Abhi ruki (alert)" : "Khuli"}</div><div class="delta sub">Stop warnings: ${m.stop_warnings.length}</div></div>
+      <div class="card stat span-3"><div class="label">Aakhri faisla (multi)</div><div class="value" style="font-size:20px">${m.decisions_age_seconds == null ? "–" : esc(ago(new Date(Date.now() - m.decisions_age_seconds * 1000).toISOString()))}</div><div class="delta sub">har minute</div></div>
+      <div class="card stat span-3"><div class="label">Aakhri backup</div><div class="value" style="font-size:20px">${esc(ago(bk.time))}</div><div class="delta sub">${bk.time ? esc(when(bk.time)) : "bash backup/take_backup.sh"}</div></div>
+      <div class="card span-12 notice" style="border:0">System mein ${h.agents.length} agents hain: BTC bot ke 5 aur Multi-coin ke 5, sab har waqt chalte hain. Do timer (raat ki report, backup yaad-dihani) din mein ek dafa chalte hain, aur ye dashboard website. <b>Active</b> = theek · <b>Error</b> = chal raha magar ghalti · <b>Stopped</b> = ruk gaya (server par check) · <b>Pending</b> = abhi pehli baar nahi chala</div>
+      <div class="card span-12"><h2>Situation (dono bots)</h2><div class="list">${checks}</div></div>
+      ${flags ? `<div class="card span-12" style="border-color:var(--bad-mark)"><h2>Abhi active alerts</h2><div class="list">${flags}</div></div>` : ""}
+      <div class="card span-12"><h2>BTC bot ke agents</h2></div>
+      ${btcAgents}
+      <div class="card span-12"><h2>Multi-coin ke agents</h2></div>
+      ${multiAgents}
+      <div class="card span-6"><h2>Timers aur website</h2><div class="list">${timers}</div></div>
+      <div class="card span-6"><h2>Signal aaya magar trade nahi hui: kyun</h2>${skips ? `<div class="kv">${skips}</div>` : `<div class="empty">Koi signal chhora nahi gaya.</div>`}</div>
+      <div class="card span-6"><h2>Alerts ka record (multi)</h2><div class="list">${alerts || `<div class="empty">Koi alert nahi aaya.</div>`}</div></div>
+      <div class="card span-12"><details><summary><b>Emails</b> (aakhri ${h.emails.length}, kholne ke liye click)</summary><div class="list" style="margin-top:8px">${emails || `<div class="empty">Koi email nahi.</div>`}</div></details></div>
     </div>`,
   };
 };

@@ -36,6 +36,7 @@ MULTI_AGENTS = {
     "multi_anomaly": ("MULTI_ANOMALY_INTERVAL_SECONDS", 60, "Achanak girawat, pump aur khatarnak news par flag"),
     "multi_decision": ("MULTI_DECISION_INTERVAL_SECONDS", 60, "Chune hue coins par entry signal"),
     "multi_execution": ("MULTI_EXECUTION_INTERVAL_SECONDS", 60, "Paper trade, stop-loss, target, risk limits"),
+    "multi_analyst": ("MULTI_ANALYST_CHECK_SECONDS", 900, "Roz market ka mausam aur paper lab"),
 }
 
 CLOSE_ACTIONS = ("DRY_RUN sell", "DRY_RUN stop-loss filled", "LIVE sell", "LIVE stop-loss filled",
@@ -712,14 +713,15 @@ def health():
         elif err:
             add("warn", "Multi agents mein error", ", ".join(err) + " error de rahe hain.")
         else:
-            add("good", "Chaaron multi agents chal rahe hain", "Sab heartbeat taaza hain.")
+            add("good", "Saare multi agents chal rahe hain", "Sab heartbeat taaza hain.")
         if dec_age is not None and dec_age > dr.env_float("MULTI_DECISION_MAX_AGE_MINUTES", 5) * 60:
             add("warn", "Faislay purane hain", f"decisions.json {dec_age / 60:.0f} min purana. Nayi trades nahi hongi (bechna chalta rehta hai).")
     if not sel:
         add("bad", "selection.json nahi mili", "Pehle research chalani hai: python -m multi.research")
     else:
+        live = selected_coins(BUCKETS)   # includes the paper experiment's forced day coins
         for style, picks in (sel.get("styles") or {}).items():
-            if not picks:
+            if not picks and not live.get(style):
                 add("warn", f"{BUCKET_LABEL.get(style, style)}: koi coin pass nahi hua",
                     "Ye style trade nahi karegi. Research tab mein wajah dekhein.")
     if (MULTI_DIR / "PAUSE").exists():

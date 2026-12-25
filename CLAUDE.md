@@ -429,6 +429,17 @@ Not a single "do everything" AI — a set of small, specialized components
   only blocks new buys on that coin 1h (BTC bot: news_caution.json with reason
   "Price jump"), no email, listed in the nightly report. A BTC drop still
   blocks new buys on every coin in the multi bot. 56 tests pass.
+- 2026-12-26: Dashboard restructure (user request). Tabs now: Multi-coin, System
+  health, Research, Charts, Trades, Market, Decisions, Seekhna, Settings. Removed
+  the "BTC bot", Agents and Emails tabs (old /api routes kept). New
+  `dashboard/system_reader.py`: /api/wallet = "Mere coins" table at the top of
+  Multi-coin: every coin held by both bots (amount, price, value) with free cash
+  shown as USDT, plus a total (= paper equity of all bots). /api/system = "System
+  health" (was "Multi sehat"): all 10 agents (5 BTC bot + 5 multi, analyst now
+  listed) with a Roman Urdu description, both bots' health checks, timers
+  (daily report, backup reminder) + dashboard, multi alerts, and a collapsed
+  Emails list. Multi "day: no coin passed" check now ignores days with forced
+  coins. 57 tests pass.
 
 ## Key decisions and why (read before changing these)
 - **Strategy chosen: trend/momentum (MA crossover)** over mean-reversion or

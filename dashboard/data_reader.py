@@ -466,9 +466,9 @@ def health(agents, trips, log):
     if stopped:
         add("bad", "Agents ruke hue hain", ", ".join(stopped) + " chal nahi rahe. Server par: sudo systemctl status 'crypto-*'")
     elif erroring:
-        add("warn", "Agents mein error", ", ".join(erroring) + " error de rahe hain. Agents page dekhein.")
+        add("warn", "Agents mein error", ", ".join(erroring) + " error de rahe hain. Neeche agents ki list dekhein.")
     else:
-        add("good", "Chaaron agents chal rahe hain", "Sab heartbeat taaza hain.")
+        add("good", "BTC bot ke saare agents chal rahe hain", "Sab heartbeat taaza hain.")
 
     rows = price_rows(hours=24 * 7)
     gaps = []
@@ -493,7 +493,7 @@ def health(agents, trips, log):
     failed = [e for e in emails(200) if e["status"] == "failed"]
     skipped = [e for e in emails(200) if e["status"] == "skipped"]
     if failed:
-        add("warn", f"{len(failed)} email fail hui", "Emails page par error dekhein (SMTP password ya limit).")
+        add("warn", f"{len(failed)} email fail hui", "Neeche aakhri emails mein error dekhein (SMTP password ya limit).")
     if skipped:
         add("warn", f"{len(skipped)} email nahi gayi (SMTP set nahi)", "/etc/crypto-bot.env mein SMTP_USER aur SMTP_PASSWORD bharein.")
 
@@ -515,7 +515,7 @@ def health(agents, trips, log):
         pass
 
     # what the project is still missing (known gaps, not computed)
-    add("info", "Ye page sirf purane BTC bot ka hai", f"{env('SYMBOL', 'BTC/USDT')} moving-average bot. Naye coins (day trading + weekly) ke liye Multi-coin aur Multi sehat tabs dekhein.")
+    add("info", "Ye page sirf purane BTC bot ka hai", f"{env('SYMBOL', 'BTC/USDT')} moving-average bot. Naye coins (day trading + weekly) ke liye Multi-coin aur System health tabs dekhein.")
     if guard_on("DRY_RUN"):
         add("info", "Live order path abhi test nahi", "Paper mode mein koi order nahi jata. Live se pehle testnet par order path dobara test karna hai.")
     return checks

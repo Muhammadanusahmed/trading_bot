@@ -28,6 +28,7 @@ from flask import Flask, jsonify, request, send_from_directory, session
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import data_reader as dr  # noqa: E402
 import multi_reader as mr  # noqa: E402
+import system_reader as sr  # noqa: E402
 
 STATIC_DIR = Path(__file__).resolve().parent / "static"
 STATE_DIR = Path(os.environ.get("DASHBOARD_STATE_DIR", Path(__file__).resolve().parent / ".state"))
@@ -274,7 +275,7 @@ def health():
     bk = mr.last_backup()
     if bk["time"]:
         checks.append({"level": "info", "title": f"Aakhri backup: {bk['time'][:10]}",
-                       "detail": "Naya backup laptop par: bash backup/take_backup.sh (Multi sehat tab mein poori detail)."})
+                       "detail": "Naya backup laptop par: bash backup/take_backup.sh (System health tab mein poori detail)."})
     return jsonify({"checks": checks})
 
 
@@ -302,6 +303,18 @@ def multi_research():
 @login_required
 def multi_health():
     return jsonify(mr.health())
+
+
+@app.get("/api/wallet")
+@login_required
+def wallet():
+    return jsonify(sr.wallet())
+
+
+@app.get("/api/system")
+@login_required
+def system():
+    return jsonify(sr.system())
 
 
 @app.get("/api/emails")
