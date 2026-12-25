@@ -374,7 +374,7 @@ def test_anomaly_news_flags(env, monkeypatch):
     monkeypatch.setattr(config, "ANOMALY_LOG", env / "anomaly_log.jsonl")
     monkeypatch.setattr(config, "NEWS_FEEDS", ["feed"])
     titles = []
-    monkeypatch.setattr(anomaly.feedparser, "parse", lambda url: SimpleNamespace(entries=[{"link": t, "title": t} for t in titles]))
+    monkeypatch.setattr(anomaly, "parse_feed", lambda url: SimpleNamespace(entries=[{"link": t, "title": t} for t in titles]))
     m = build_coin_matchers({"SOL/USDT": ["SOL", "Solana"], "BTC/USDT": ["BTC", "Bitcoin"]})
     flags = {"coins": {}, "market": None}
     titles[:] = ["Solana exploit drains $5M"]

@@ -190,6 +190,27 @@ RestartSec=30
 WantedBy=multi-user.target
 EOF
 done
+# data recorder (python -m market_extra.recorder): records futures data, liquidations,
+# ETF flows, Fear & Greed. Never trades, so it always runs.
+cat > "/etc/systemd/system/crypto-data_recorder.service" <<EOF
+[Unit]
+Description=Crypto bot - data recorder (futures, liquidations, ETF, F&G; records only)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bot
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$ENV_FILE
+ExecStart=$APP_DIR/.venv/bin/python -u -m market_extra.recorder
+Restart=always
+RestartSec=30
+Nice=10
+
+[Install]
+WantedBy=multi-user.target
+EOF
+
 # Picks bot services (python -m picks.<name>)
 for svc in $PICKS_SERVICES; do
     cat > "/etc/systemd/system/crypto-$svc.service" <<EOF
@@ -235,6 +256,8 @@ else
     for svc in $MULTI_SERVICES; do systemctl disable -q --now "crypto-$svc" 2>/dev/null || true; done
     echo "Multi-coin services installed but OFF (set MULTI_ENABLED=true in $ENV_FILE to start them)."
 fi
+
+systemctl enable -q crypto-data_recorder; systemctl restart crypto-data_recorder
 
 if grep -q "^PICKS_ENABLED=true" "$ENV_FILE"; then
     for svc in $PICKS_SERVICES; do systemctl enable -q "crypto-$svc"; systemctl restart "crypto-$svc"; done

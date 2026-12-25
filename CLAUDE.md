@@ -457,6 +457,26 @@ Not a single "do everything" AI — a set of small, specialized components
   bot", wallet + System health + nightly report include it. Services
   crypto-picks_scanner/trader, started only with PICKS_ENABLED=true.
 
+- 2026-12-26: Data recorder (user: "no data missing, don't rely only on Binance").
+  New `market_extra/` + service crypto-data_recorder (records only, never trades,
+  always on): hourly futures data for the 30 multi coins from Binance + OKX + Bybit
+  (funding, OI USD, long/short all accounts, top traders on Binance/OKX, taker
+  buy/sell on Binance/OKX) plus cross-exchange totals (OI sum, OI-weighted funding)
+  -> data/market_extra/futures/YYYY-MM.jsonl; live liquidation websockets (Binance
+  all-market forceOrder = max 1 event/coin/second so a floor, OKX all swaps, Bybit
+  the 30 coins) -> liquidations/DAY.jsonl + liq_hourly.jsonl; Fear & Greed daily;
+  ETF flows daily after 23:00 UTC: Farside is behind Cloudflare and returns 403
+  to the server (not bypassed), so status "blocked" until SOSOVALUE_API_KEY is set
+  (SoSoValue v2 API, key by email request). News: `news_sources.py` = 15 RSS feeds
+  (was 3; bitcoinist/newsbtc 403, blockworks/cryptobriefing empty) used by
+  data_collector, anomaly_detector and multi; feeds fetched with a 20s timeout,
+  one dead feed no longer stops the rest; alert layers ignore headlines older
+  than 6h (else a new feed's backlog would fire alerts / multi coin sells);
+  seen-link lists 8000 and ordered (data_collector trimmed a set at random).
+  news_log.jsonl records gain feed, published_epoch, coins. Each source writes
+  data/market_extra/status/<source>.json; dashboard System health has a "Data
+  sources" panel; a source broken > 2 intervals is an event in the nightly
+  report. Trading rules unchanged. 77 tests pass.
 ## Key decisions and why (read before changing these)
 - **Strategy chosen: trend/momentum (MA crossover)** over mean-reversion or
   market-making — simplest to reason about, most tolerant of slow/simple

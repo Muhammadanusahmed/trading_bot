@@ -761,21 +761,42 @@ PAGES.system = async () => {
   const btcAgents = h.agents.filter((a) => a.bot === "BTC bot").map(agentCard).join("");
   const multiAgents = h.agents.filter((a) => a.bot === "Multi-coin").map(agentCard).join("");
   const picksAgents = h.agents.filter((a) => a.bot === "Picks bot").map(agentCard).join("");
+  const dataAgents = h.agents.filter((a) => a.bot === "Data").map(agentCard).join("");
   const bk = m.backup;
+  const D = h.data || { sources: [], latest: {} };
+  const L = D.latest;
+  const big = (v) => (v == null ? "–" : v >= 1e9 ? `$${num(v / 1e9, 2)}B` : v >= 1e6 ? `$${num(v / 1e6, 1)}M` : usd(v, 0));
+  const srcState = { ok: ["good", "OK"], warn: ["warn", "Abhi ghalti"], failing: ["bad", "Band"], blocked: ["warn", "Blocked"] };
+  const srcVal = (v) => Object.entries(v || {}).map(([k, x]) => `${esc(k)}: ${esc(typeof x === "number" ? num(x, Math.abs(x) < 1 ? 5 : 0) : x)}`).join(" · ");
+  const srcRows = D.sources.map((r) => `<tr><td>${esc(r.group)}</td><td>${esc(r.source)}</td><td>${pill(...srcState[r.state])}</td><td>${esc(ago(r.last_ok))}</td><td class="sub">${r.error ? esc(r.error) : srcVal(r.values)}</td></tr>`).join("");
+  const etf = L.etf || {};
+  const fg = L.fear_greed || {};
+  const dataCard = `<div class="card span-12"><div class="card-head"><h2>Data sources</h2><span class="sub">${D.sources.filter((r) => r.state === "ok").length} / ${D.sources.length} OK</span></div>
+      <div class="kv">
+        <div>Total open interest (30 coins, 3 exchanges)</div><div>${big(L.total_oi_usd)} <span class="sub">(BTC ${big(L.btc_oi_usd)}, ${esc(ago(L.futures_time))})</span></div>
+        <div>BTC funding (OI-weighted)</div><div>${L.btc_funding == null ? "–" : pct(L.btc_funding * 100, 4)} · long/short ${L.btc_long_short == null ? "–" : num(L.btc_long_short, 2)}</div>
+        <div>Liquidations ${L.liq_hours < 24 ? `(${L.liq_hours} ghante)` : "24h"}</div><div>Long ${big(L.liq_long_24h)} · Short ${big(L.liq_short_24h)}</div>
+        <div>ETF flow (${esc(etf.date || "–")})</div><div>${etf.btc_musd == null ? "–" : `BTC ${signedUsd(etf.btc_musd)}M · ETH ${etf.eth_musd == null ? "–" : signedUsd(etf.eth_musd) + "M"}`}</div>
+        <div>Fear &amp; Greed</div><div>${fg.value == null ? "–" : `${fg.value} (${esc(fg.label)})`}</div>
+        <div>Aaj ki headlines</div><div>${L.headlines_today ?? "–"}</div>
+      </div>
+      <details style="margin-top:10px"><summary>Har source (${D.sources.length})</summary><div class="table-wrap"><table><tr><th>Kya</th><th>Source</th><th>Haal</th><th>Aakhri data</th><th>Detail</th></tr>${srcRows || `<tr><td colspan="5" class="empty">Abhi koi record nahi.</td></tr>`}</table></div></details></div>`;
   return {
     html: `<div class="grid">
       <div class="card stat span-3"><div class="label">Agents</div><div class="value" style="font-size:22px">${c.Active} / ${h.agents.length} chal rahe</div><div class="delta sub">Error ${c.Error} · Ruke ${c.Stopped + c.Pending}</div></div>
       <div class="card stat span-3"><div class="label">Multi-coin nayi trades</div><div class="value" style="font-size:20px">${m.paused ? "Ruki hui (PAUSE)" : flags ? "Abhi ruki (alert)" : "Khuli"}</div><div class="delta sub">Stop warnings: ${m.stop_warnings.length}</div></div>
       <div class="card stat span-3"><div class="label">Aakhri faisla (multi)</div><div class="value" style="font-size:20px">${m.decisions_age_seconds == null ? "–" : esc(ago(new Date(Date.now() - m.decisions_age_seconds * 1000).toISOString()))}</div><div class="delta sub">har minute</div></div>
       <div class="card stat span-3"><div class="label">Aakhri backup</div><div class="value" style="font-size:20px">${esc(ago(bk.time))}</div><div class="delta sub">${bk.time ? esc(when(bk.time)) : "bash backup/take_backup.sh"}</div></div>
-      <div class="card span-12 notice" style="border:0">System mein ${h.agents.length} agents hain: ${["BTC bot", "Multi-coin", "Picks bot"].map((b) => `${b} ke ${h.agents.filter((a) => a.bot === b).length}`).join(", ")}. Sab har waqt chalte hain. Do timer (raat ki report, backup yaad-dihani) din mein ek dafa chalte hain, aur ye dashboard website. <b>Active</b> = theek · <b>Error</b> = chal raha magar ghalti · <b>Stopped</b> = ruk gaya (server par check) · <b>Pending</b> = abhi pehli baar nahi chala</div>
+      <div class="card span-12 notice" style="border:0">System mein ${h.agents.length} agents hain: ${["BTC bot", "Multi-coin", "Picks bot", "Data"].map((b) => `${b} ke ${h.agents.filter((a) => a.bot === b).length}`).join(", ")}. Sab har waqt chalte hain. Do timer (raat ki report, backup yaad-dihani) din mein ek dafa chalte hain, aur ye dashboard website. <b>Active</b> = theek · <b>Error</b> = chal raha magar ghalti · <b>Stopped</b> = ruk gaya (server par check) · <b>Pending</b> = abhi pehli baar nahi chala</div>
       <div class="card span-12"><h2>Situation (dono bots)</h2><div class="list">${checks}</div></div>
+      ${dataCard}
       ${flags ? `<div class="card span-12" style="border-color:var(--bad-mark)"><h2>Abhi active alerts</h2><div class="list">${flags}</div></div>` : ""}
       <div class="card span-12"><h2>BTC bot ke agents</h2></div>
       ${btcAgents}
       <div class="card span-12"><h2>Multi-coin ke agents</h2></div>
       ${multiAgents}
       ${picksAgents ? `<div class="card span-12"><h2>Picks bot ke agents</h2></div>${picksAgents}` : ""}
+      ${dataAgents ? `<div class="card span-12"><h2>Data recorder</h2></div>${dataAgents}` : ""}
       <div class="card span-6"><h2>Timers aur website</h2><div class="list">${timers}</div></div>
       <div class="card span-6"><h2>Signal aaya magar trade nahi hui: kyun</h2>${skips ? `<div class="kv">${skips}</div>` : `<div class="empty">Koi signal chhora nahi gaya.</div>`}</div>
       <div class="card span-6"><h2>Alerts ka record (multi)</h2><div class="list">${alerts || `<div class="empty">Koi alert nahi aaya.</div>`}</div></div>

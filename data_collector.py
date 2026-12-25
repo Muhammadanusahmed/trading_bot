@@ -11,7 +11,6 @@ turns out to matter only in hindsight.
 
 import ccxt
 import csv
-import feedparser
 import json
 import os
 import time
@@ -20,6 +19,10 @@ from dotenv import load_dotenv
 
 from agent_status import heartbeat
 from email_utils import alert_error
+from market_extra import status as source_status
+from multi.config import UNIVERSE
+from news_filter import build_coin_matchers, mentioned_coins
+from news_sources import NEWS_FEEDS, entry_epoch, parse, short_name
 
 load_dotenv()
 
@@ -28,11 +31,7 @@ SYMBOL = os.environ.get("SYMBOL", "BTC/USDT")
 PRICE_LOG_INTERVAL_SECONDS = int(os.environ.get("PRICE_LOG_INTERVAL_SECONDS", 300))
 NEWS_LOG_INTERVAL_SECONDS = int(os.environ.get("NEWS_LOG_INTERVAL_SECONDS", 900))
 
-NEWS_FEEDS = [
-    "https://www.coindesk.com/arc/outboundfeeds/rss/",
-    "https://cointelegraph.com/rss",
-    "https://decrypt.co/feed",
-]
+COIN_MATCHERS = build_coin_matchers(UNIVERSE)
 
 DATA_DIR = Path(__file__).parent / "data"
 DATA_DIR.mkdir(exist_ok=True)
@@ -60,33 +59,49 @@ def log_price(exchange):
 
 
 def load_seen_links():
+    # a dict keeps insertion order, so trimming drops the OLDEST links (a set trimmed at random)
     if SEEN_NEWS_FILE.exists():
-        return set(json.loads(SEEN_NEWS_FILE.read_text()))
-    return set()
+        return dict.fromkeys(json.loads(SEEN_NEWS_FILE.read_text()))
+    return {}
 
 
 def save_seen_links(seen_links):
-    SEEN_NEWS_FILE.write_text(json.dumps(list(seen_links)[-2000:]))
+    SEEN_NEWS_FILE.write_text(json.dumps(list(seen_links)[-8000:]))
 
 
-def log_news(seen_links):
+def log_news(seen_links, fetch=parse):
     with open(NEWS_LOG, "a") as f:
         for feed_url in NEWS_FEEDS:
-            feed = feedparser.parse(feed_url)
+            name = "news_" + short_name(feed_url)
+            try:
+                feed = fetch(feed_url)
+                if not feed.entries:
+                    raise ValueError("feed has no items")
+            except Exception as e:
+                print(f"News feed failed: {feed_url}: {e}")
+                source_status.fail(name, "news", NEWS_LOG_INTERVAL_SECONDS, e)
+                continue
             source = feed.feed.get("title", feed_url)
+            new = 0
             for entry in feed.entries:
                 link = entry.get("link", "")
                 if not link or link in seen_links:
                     continue
+                title = entry.get("title", "")
                 record = {
                     "timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
                     "source": source,
-                    "title": entry.get("title", ""),
+                    "feed": short_name(feed_url),
+                    "title": title,
                     "link": link,
                     "published": entry.get("published", ""),
+                    "published_epoch": entry_epoch(entry),
+                    "coins": [s.split("/")[0] for s in mentioned_coins(title, COIN_MATCHERS)],
                 }
                 f.write(json.dumps(record) + "\n")
-                seen_links.add(link)
+                seen_links[link] = None
+                new += 1
+            source_status.ok(name, "news", NEWS_LOG_INTERVAL_SECONDS, items=len(feed.entries), new=new)
     return seen_links
 
 

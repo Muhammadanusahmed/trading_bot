@@ -20,7 +20,7 @@ import json
 import time
 
 import ccxt
-import feedparser
+from news_sources import parse as parse_feed
 
 from agent_status import append_jsonl, heartbeat
 from email_utils import alert_error
@@ -54,19 +54,23 @@ def log_prices(exchange):
 
 def load_seen():
     if SEEN_FILE.exists():
-        return set(json.loads(SEEN_FILE.read_text()))
-    return set()
+        return dict.fromkeys(json.loads(SEEN_FILE.read_text()))   # ordered: trimming drops the oldest
+    return {}
 
 
 def log_news(seen, matchers):
     for url in config.NEWS_FEEDS:
-        feed = feedparser.parse(url)
+        try:
+            feed = parse_feed(url)
+        except Exception as e:
+            print(f"News feed failed: {url}: {e}")
+            continue
         source = feed.feed.get("title", url)
         for entry in feed.entries:
             link = entry.get("link", "")
             if not link or link in seen:
                 continue
-            seen.add(link)
+            seen[link] = None
             title = entry.get("title", "")
             coins = mentioned_coins(title, matchers)
             if not coins:
@@ -76,7 +80,7 @@ def log_news(seen, matchers):
                 "source": source, "title": title, "link": link, "published": entry.get("published", ""),
                 "coins": coins, "risk_keywords": match_keywords(title),
             })
-    SEEN_FILE.write_text(json.dumps(list(seen)[-3000:]))
+    SEEN_FILE.write_text(json.dumps(list(seen)[-8000:]))
     return seen
 
 

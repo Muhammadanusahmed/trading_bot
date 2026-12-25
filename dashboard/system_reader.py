@@ -41,6 +41,10 @@ AGENT_INFO = {
 }
 
 PICKS_AGENTS = {"picks_scanner": ("PICKS_SCAN_INTERVAL_SECONDS", 3600), "picks_trader": ("PICKS_TRADER_INTERVAL_SECONDS", 60)}
+AGENT_INFO["data_recorder"] = ("Data", "Sirf data record karta hai, trade nahi: har ghante Binance + OKX + Bybit se futures data "
+                               "(funding, open interest, long/short, taker volume), har waqt liquidations, roz Fear & Greed aur ETF flows.")
+EXTRA_DIR = dr.DATA_DIR / "market_extra"
+SOURCE_NAMES = {"futures": "Futures data", "liquidations": "Liquidations", "news": "News", "sentiment": "Fear & Greed", "etf": "ETF flows"}
 PICKS_DIR = dr.DATA_DIR / "picks"
 
 TIMERS = [
@@ -51,11 +55,48 @@ TIMERS = [
 ]
 
 
+def data_sources():
+    """Every data source with its last update and OK / failing, plus the latest values."""
+    now = time.time()
+    rows = []
+    for p in sorted((EXTRA_DIR / "status").glob("*.json")) if (EXTRA_DIR / "status").exists() else []:
+        r = dr.read_json(p) or {}
+        interval = float(r.get("interval_seconds") or 3600)
+        last_ok = r.get("last_ok")
+        if r.get("state") in ("blocked", "needs_key"):
+            state = "blocked"
+        elif last_ok and now - last_ok <= 2 * interval + 300 and r.get("state") == "ok":
+            state = "ok"
+        elif last_ok and now - last_ok <= 2 * interval + 300:
+            state = "warn"          # failed lately, but not yet for 2 intervals
+        else:
+            state = "failing"
+        rows.append({"source": r.get("source"), "group": SOURCE_NAMES.get(r.get("group"), r.get("group")), "state": state,
+                     "last_ok": dr.iso(datetime.fromtimestamp(last_ok, timezone.utc)) if last_ok else None,
+                     "error": r.get("last_error") if state != "ok" else None, "values": r.get("values") or {}})
+    latest = dr.read_json(EXTRA_DIR / "latest.json") or {}
+    liq = dr.read_jsonl(EXTRA_DIR / "liq_hourly.jsonl", max_lines=24)
+    cutoff = datetime.now(timezone.utc).timestamp() - 86400
+    liq = [h for h in liq if (dr._parse_utc(h.get("hour", "") + ":00") or datetime.min.replace(tzinfo=timezone.utc)).timestamp() >= cutoff]
+    today = time.strftime("%Y-%m-%d", time.gmtime())
+    headlines = sum(1 for n in dr.read_jsonl(dr.DATA_DIR / "news_log.jsonl", max_bytes=3_000_000) if str(n.get("timestamp", "")).startswith(today))
+    return {"sources": rows,
+            "latest": {"total_oi_usd": latest.get("total_oi_usd"), "btc_oi_usd": latest.get("btc_oi_usd"),
+                       "btc_funding": latest.get("btc_funding"), "btc_long_short": latest.get("btc_long_short"),
+                       "futures_time": dr.iso(dr._parse_utc(latest.get("futures_time"))),
+                       "liq_long_24h": sum(h.get("total_long_usd") or 0 for h in liq),
+                       "liq_short_24h": sum(h.get("total_short_usd") or 0 for h in liq), "liq_hours": len(liq),
+                       "etf": latest.get("etf"), "fear_greed": latest.get("fear_greed"), "headlines_today": headlines}}
+
+
 def picks_agent_statuses():
     now = time.time()
     enabled = dr.env("PICKS_ENABLED", "false").strip().lower() == "true"
     out = []
-    for name, (var, default) in PICKS_AGENTS.items():
+    agents_cfg = {**PICKS_AGENTS, "data_recorder": ("RECORDER_HEARTBEAT_SECONDS", 60)}
+    for name, (var, default) in agents_cfg.items():
+        if name == "data_recorder":
+            enabled = True
         try:
             interval = int(float(dr.env(var, default)))
         except (TypeError, ValueError):
@@ -116,7 +157,7 @@ def picks():
                  "meme_watch": sorted(scan.get("meme_watch", []), key=lambda m: -(m.get("vol_x") or 0))[:15],
                  "trending": scan.get("trending", []), "top_gainers": scan.get("top_gainers", [])[:15],
                  "rules": scan.get("rules", {})},
-        "agents": picks_agent_statuses(),
+        "agents": [a for a in picks_agent_statuses() if a["agent"] in PICKS_AGENTS],
     }
 
 
@@ -210,6 +251,7 @@ def system():
         bot, info = AGENT_INFO[a["agent"]]
         agents.append({**a, "bot": bot, "info": info})
     log = dr.trade_log()
+    sources = data_sources()
     checks = [{**c, "bot": "BTC bot"} for c in dr.health(dr.agent_statuses(), dr.round_trips(log), log)
               if not c["title"].startswith("Ye page sirf")]
     checks += [{**c, "bot": "Multi-coin"} for c in mh["checks"]]
@@ -222,5 +264,6 @@ def system():
         "multi": {k: mh[k] for k in ("flags", "alerts", "news_exits", "skipped", "skip_counts", "stop_warnings",
                                      "coin_news", "backup", "decisions_age_seconds", "paused", "mode")},
         "emails": dr.emails(15),
+        "data": sources,
         "now": dr.iso(datetime.fromtimestamp(time.time(), timezone.utc)),
     }

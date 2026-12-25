@@ -117,6 +117,16 @@ def collect(since, until):
     for r in _jsonl(DATA / "email_log.jsonl"):
         if inside(r.get("time") or r.get("timestamp")) and "hit an error" in (r.get("subject") or ""):
             events.append((r.get("time") or r.get("timestamp"), r.get("subject")))
+    # data sources (futures, liquidations, news, ETF, F&G) broken for more than 2 of their intervals
+    try:
+        from market_extra import status as source_status
+        for rec in source_status.all_status():
+            if source_status.failing(rec, until):
+                last = time.strftime("%Y-%m-%d %H:%M", time.gmtime(rec["last_ok"])) if rec.get("last_ok") else "kabhi nahi"
+                events.append((time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(until)),
+                               f"Data source band: {rec.get('source')} (aakhri data {last} UTC): {str(rec.get('last_error'))[:120]}"))
+    except Exception as e:      # the report must still go out
+        print(f"data source check failed: {e}")
     events.sort(key=lambda e: str(e[0]))
     return trades, events
 

@@ -168,11 +168,7 @@ FLAG_MAX_AGE_MINUTES = _i("MULTI_FLAG_MAX_AGE_MINUTES", 60)
 SEVERE_MARKET_WORDS = {"SEC", "ban", "sanction", "collapse", "insolvency", "seize", "halt", "crash", "hack", "exploit"}
 STOP_WARNING_FRACTION = _f("MULTI_STOP_WARNING_FRACTION", 0.75)  # email when 75% of the way to the stop
 
-NEWS_FEEDS = [
-    "https://www.coindesk.com/arc/outboundfeeds/rss/",
-    "https://cointelegraph.com/rss",
-    "https://decrypt.co/feed",
-]
+from news_sources import NEWS_FEEDS  # noqa: E402,F401  (15 feeds, shared with the BTC bot)
 
 # ---------------------------------------------------------------------------
 # Research / selection

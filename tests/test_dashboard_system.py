@@ -40,7 +40,7 @@ def test_wallet_and_system(tmp_path, monkeypatch):
 
     s = sr.system()
     names = [a["agent"] for a in s["agents"]]
-    assert len(names) == 12 and "multi_analyst" in names and "learning_agent" in names and "picks_trader" in names
+    assert len(names) == 13 and "data_recorder" in names and "multi_analyst" in names and "learning_agent" in names and "picks_trader" in names
     assert all(a["info"] for a in s["agents"])
     assert {a["agent"]: a["status"] for a in s["agents"]}["multi_analyst"] == "Active"
     assert not any(c["title"].startswith("Ye page sirf") for c in s["checks"])

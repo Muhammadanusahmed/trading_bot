@@ -30,7 +30,7 @@ import time
 from collections import deque
 
 import ccxt
-import feedparser
+from news_sources import is_fresh, parse as parse_feed
 
 from agent_status import append_jsonl, heartbeat
 from email_utils import alert_error, flag_on, send_email
@@ -131,12 +131,18 @@ def check_news(flags, seen, matchers):
     # very first run: old headlines already in the feeds are not news any more
     prime = not seen
     for url in config.NEWS_FEEDS:
-        feed = feedparser.parse(url)
+        try:
+            feed = parse_feed(url)
+        except Exception as e:      # one dead feed must not stop the others
+            print(f"News feed failed: {url}: {e}")
+            continue
         for entry in feed.entries:
             link = entry.get("link", "")
             if not link or link in seen:
                 continue
             seen.append(link)
+            if not is_fresh(entry):      # old headline (e.g. backlog of a newly added feed): not news
+                continue
             title = entry.get("title", "")
             words = match_keywords(title)
             if not words or prime:
@@ -151,7 +157,7 @@ def check_news(flags, seen, matchers):
                 # mild market-wide word: logged for the record only
                 append_jsonl(config.ANOMALY_LOG, {"timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
                                                   "scope": "info", "reason": "Market news (no action)", "details": details})
-    return seen[-1500:]
+    return seen[-8000:]
 
 
 if __name__ == "__main__":

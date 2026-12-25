@@ -25,7 +25,6 @@ before opening or continuing a trade.
 """
 
 import ccxt
-import feedparser
 import json
 import os
 import time
@@ -63,10 +62,7 @@ NEWS_FORCES_FLAT = os.environ.get("NEWS_FORCES_FLAT", "false").strip().lower() =
 
 # news shock settings (free RSS feeds, no API key needed)
 NEWS_CHECK_INTERVAL_SECONDS = int(os.environ.get("NEWS_CHECK_INTERVAL_SECONDS", 900))
-NEWS_FEEDS = [
-    "https://www.coindesk.com/arc/outboundfeeds/rss/",
-    "https://cointelegraph.com/rss",
-]
+from news_sources import NEWS_FEEDS, is_fresh, parse as parse_feed  # noqa: E402  (15 feeds, see news_sources.py)
 # keyword list and whole-word matching live in news_filter.py (shared with
 # the multi-coin detector). Plain substring matching caused ~64% false alerts
 # ("sec" in "security", "ban" in "bank") - fixed 2026-12-15.
@@ -159,10 +155,17 @@ def check_volume_shock(exchange):
 
 def check_news(state):
     for feed_url in NEWS_FEEDS:
-        feed = feedparser.parse(feed_url)
+        try:
+            feed = parse_feed(feed_url)
+        except Exception as e:      # one dead feed must not stop the others
+            print(f"News feed failed: {feed_url}: {e}")
+            continue
         for entry in feed.entries:
             link = entry.get("link", "")
             if not link or link in state["seen_news_links"]:
+                continue
+            if not is_fresh(entry):      # old headline (e.g. backlog of a newly added feed): not news
+                state["seen_news_links"].append(link)
                 continue
 
             matched = match_keywords(entry.get("title", ""))
@@ -176,7 +179,7 @@ def check_news(state):
 
             state["seen_news_links"].append(link)
 
-    state["seen_news_links"] = state["seen_news_links"][-500:]  # don't grow forever
+    state["seen_news_links"] = state["seen_news_links"][-8000:]  # don't grow forever (15 feeds x ~30 items)
     return state
 
 
