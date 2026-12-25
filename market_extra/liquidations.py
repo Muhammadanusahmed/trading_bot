@@ -90,6 +90,7 @@ class Recorder:
         self.by_ex = defaultdict(lambda: {"long": 0.0, "short": 0.0, "events": 0})
         self.count = defaultdict(int)
         self.last_status = {}
+        self.silent_since = {}
 
     def add(self, events, now=None):
         now = now or time.time()
@@ -157,21 +158,29 @@ async def _run(name, rec, connect, stop):
 
 def _make(session, bybit_symbols):
     async def binance(rec):
+        # silence is counted across reconnects: the server closes and reopens a silent stream
+        rec.silent_since.setdefault("binance", time.time())
+
+        def check_silent():
+            if time.time() - rec.silent_since["binance"] > SILENT_LIMIT:
+                rec.silent_since.pop("binance", None)
+                raise Blocked("Binance futures websocket connects but sends nothing to this server "
+                              "(spot streams work). OKX + Bybit still record liquidations.")
         async with session.ws_connect(BINANCE_WS, heartbeat=60) as ws:
-            started, got = time.time(), False
             while True:
                 try:
                     m = await ws.receive(timeout=120)     # quiet market: no liquidation for a while is normal
                 except asyncio.TimeoutError:
-                    if not got and time.time() - started > SILENT_LIMIT:
-                        raise Blocked("Binance futures websocket connects but sends nothing to this server "
-                                      "(spot streams work). OKX + Bybit still record liquidations.")
-                    if got:
+                    if "binance" in rec.silent_since:
+                        check_silent()
+                    else:
                         rec.alive("binance")
                     continue
-                got = True
                 if m.type != aiohttp.WSMsgType.TEXT:
+                    if "binance" in rec.silent_since:
+                        check_silent()
                     break
+                rec.silent_since.pop("binance", None)
                 rec.add(parse_binance(json.loads(m.data)))
                 rec.alive("binance")
 
