@@ -48,7 +48,7 @@ import time
 import ccxt
 
 from agent_status import heartbeat
-from email_utils import alert_error, send_email
+from email_utils import PAPER_TRADE_EMAIL, alert_error, paper_trade_email, send_email
 from multi import config
 from multi.strategies import BAR_SECONDS, make_plan, seconds_to_day_end, trading_day_id, trailing_stop
 
@@ -117,6 +117,11 @@ class Engine:
         print(f"[{rec['timestamp']}] {bucket} {symbol} {action}: {details}")
         if action.startswith("LIVE"):
             self.urgent(f"Multi-coin bot: {action} {symbol} ({bucket})", "\n".join(f"{k}: {v}" for k, v in rec.items()))
+        elif action.startswith("DRY_RUN"):
+            style = {"day": "day trading", "swing": "weekly"}.get(bucket, bucket)
+            kind = "buy" if action == "DRY_RUN buy" else "sell"
+            paper_trade_email(kind, symbol, style, {**details, "balance_usdt": details.get("bucket_equity_usdt")},
+                              agent="multi_execution")
 
     @staticmethod
     def urgent(subject, body):
@@ -180,6 +185,7 @@ class Engine:
         self.log(action, bucket, symbol, price=exit_price, quantity=qty, entry_price=pos["entry_price"],
                  entry_time=utc(pos["entry_time"]), held_hours=round((self.clock() - pos["entry_time"]) / 3600, 2),
                  cost_usdt=round(cost, 4), proceeds_usdt=round(proceeds, 4), net_pnl_usdt=round(pnl, 4),
+                 fees_total_usdt=round(max(cost - pos["entry_price"] * qty, 0) + exit_price * qty * config.FEE_PERCENT / 100, 4),
                  pnl_percent=round(pnl / cost * 100, 3) if cost else None, reason=reason, order_id=order_id,
                  bucket_equity_usdt=round(self.equity(bucket), 2))
 
@@ -519,6 +525,7 @@ if __name__ == "__main__":
     mode = "DRY RUN (paper, no orders)" if config.DRY_RUN else "LIVE ORDERS"
     network = "real public prices" if config.DRY_RUN else ("TESTNET" if config.USE_TESTNET else "REAL EXCHANGE")
     print(f"Multi-coin execution engine - {mode}, {network}")
+    print(f"Paper trade emails (PAPER_TRADE_EMAIL): {PAPER_TRADE_EMAIL}")
     if not config.DRY_RUN and not config.USE_TESTNET:
         print("!!! LIVE TRADING WITH REAL MONEY ON A REAL EXCHANGE !!!")
     engine = Engine(make_exchange())

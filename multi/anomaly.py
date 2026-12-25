@@ -33,13 +33,15 @@ import ccxt
 import feedparser
 
 from agent_status import append_jsonl, heartbeat
-from email_utils import alert_error, send_email
+from email_utils import alert_error, flag_on, send_email
 from multi import config
 from news_filter import build_coin_matchers, match_keywords, mentioned_coins
 
 STATE_FILE = config.DATA_DIR / "anomaly_state.json"
 EMAIL_COOLDOWN_SECONDS = 3600
 _last_email = {}
+# 2026-12-25 (user): market-wide news still blocks new buys, but sends no email
+MARKET_NEWS_EMAIL = flag_on("MULTI_MARKET_NEWS_EMAIL", False)
 
 
 def watched_symbols():
@@ -144,7 +146,7 @@ def check_news(flags, seen, matchers):
             for sym in coins:
                 raise_flag(flags, sym, "News risk for this coin", details, force_exit=True)
             if (not coins or "BTC/USDT" in coins) and set(words) & config.SEVERE_MARKET_WORDS:
-                raise_flag(flags, "market", "Severe market news", details)
+                raise_flag(flags, "market", "Severe market news", details, email=MARKET_NEWS_EMAIL)
             elif not coins:
                 # mild market-wide word: logged for the record only
                 append_jsonl(config.ANOMALY_LOG, {"timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()),
@@ -158,6 +160,7 @@ if __name__ == "__main__":
     seen = json.loads(STATE_FILE.read_text()).get("seen", []) if STATE_FILE.exists() else []
     windows, last_news = {}, 0
     print("Multi-coin anomaly detector starting")
+    print(f"Emails: market-wide news={MARKET_NEWS_EMAIL}, coin news / price shock=True")
     while True:
         try:
             symbols = watched_symbols()

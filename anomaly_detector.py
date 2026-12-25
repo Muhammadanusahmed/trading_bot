@@ -34,7 +34,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from agent_status import heartbeat, append_jsonl
-from email_utils import send_email, alert_error
+from email_utils import send_email, alert_error, flag_on
 from news_filter import match_keywords, RISK_KEYWORDS
 
 load_dotenv()
@@ -52,6 +52,9 @@ VOLUME_LOOKBACK_CANDLES = int(os.environ.get("VOLUME_LOOKBACK_CANDLES", 20))
 VOLUME_SPIKE_MULTIPLIER = float(os.environ.get("VOLUME_SPIKE_MULTIPLIER", 3.0))
 VOLUME_SPIKE_FORCES_FLAT = os.environ.get("VOLUME_SPIKE_FORCES_FLAT", "false").strip().lower() == "true"
 VOLUME_ALERT_COOLDOWN_MINUTES = int(os.environ.get("VOLUME_ALERT_COOLDOWN_MINUTES", 60))
+# 2026-12-25 (user): no emails for volume spikes or news words (still logged/shown on the dashboard)
+VOLUME_SPIKE_EMAIL = flag_on("VOLUME_SPIKE_EMAIL", False)
+NEWS_EMAIL = flag_on("NEWS_EMAIL", False)
 # News (2026-12-21, user's choice): a keyword headline only emails and blocks NEW
 # buys for ANOMALY_FLAG_MAX_AGE_MINUTES; it no longer forces a sale. Harmless
 # headlines ("SEC nominees confirmed", "AI helps hackers") were forcing the bot
@@ -85,11 +88,12 @@ def save_state(state):
     STATE_FILE.write_text(json.dumps(state))
 
 
-def raise_alert(reason, details, force_flat=True):
+def raise_alert(reason, details, force_flat=True, email=True):
     print(f"[ALERT] {reason}: {details}")
     append_jsonl(ALERT_LOG, {"timestamp": time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime()), "reason": reason, "details": details, "forced_flat": force_flat})
     try:
-        send_email(f"Crypto bot alert: {reason}", details)
+        if email:
+            send_email(f"Crypto bot alert: {reason}", details)
     except Exception as e:
         # a failed email must not stop the force-flat flag below from being written
         print(f"Alert email failed: {e}")
@@ -145,6 +149,7 @@ def check_volume_shock(exchange):
             f"{latest_volume / baseline:.1f}x the last {VOLUME_LOOKBACK_CANDLES}-candle average."
             + ("" if VOLUME_SPIKE_FORCES_FLAT else "\nFor information only - the bot keeps its position."),
             force_flat=VOLUME_SPIKE_FORCES_FLAT,
+            email=VOLUME_SPIKE_EMAIL,
         )
 
 
@@ -161,7 +166,7 @@ def check_news(state):
                 details = f'"{entry.get("title")}" matched: {", ".join(matched)}\n{link}'
                 if not NEWS_FORCES_FLAT:
                     details += "\nNo forced sale: new buys are paused for a while, open trades keep their stop-loss."
-                raise_alert("News keyword match", details, force_flat=NEWS_FORCES_FLAT)
+                raise_alert("News keyword match", details, force_flat=NEWS_FORCES_FLAT, email=NEWS_EMAIL)
                 if not NEWS_FORCES_FLAT:
                     NEWS_CAUTION_FILE.write_text(json.dumps({"reason": "News keyword match", "details": details, "timestamp": time.time()}))
 
@@ -178,6 +183,7 @@ if __name__ == "__main__":
     last_news_check = 0
 
     print(f"Watching {SYMBOL} on {EXCHANGE} for price/volume/news anomalies...")
+    print(f"Emails: volume spike={VOLUME_SPIKE_EMAIL}, news keyword={NEWS_EMAIL}, price shock=True")
 
     while True:
         try:

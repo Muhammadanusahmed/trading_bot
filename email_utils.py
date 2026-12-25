@@ -22,6 +22,16 @@ FROM_EMAIL = os.environ.get("FROM_EMAIL", SMTP_USER)       # Brevo: must be a ve
 NOTIFY_TO = [addr.strip() for addr in os.environ.get("NOTIFY_TO", SMTP_USER or "").split(",") if addr.strip()]
 
 ERROR_ALERT_COOLDOWN_MINUTES = int(os.environ.get("ERROR_ALERT_COOLDOWN_MINUTES", 30))
+
+
+def flag_on(name, default):
+    """Email switches: "true"/"false" in the env, anything else = default."""
+    v = os.environ.get(name, "").strip().lower()
+    return default if v not in ("true", "false") else v == "true"
+
+
+# 2026-12-25 (user): one email per paper buy and per paper sell
+PAPER_TRADE_EMAIL = flag_on("PAPER_TRADE_EMAIL", True)
 _ERROR_STATE_FILE = Path(__file__).parent / "error_alert_state.json"
 EMAIL_LOG = Path(__file__).parent / "data" / "email_log.jsonl"
 
@@ -89,3 +99,49 @@ def alert_error(component, error):
         _ERROR_STATE_FILE.write_text(json.dumps(state))
     except Exception as email_error:
         print(f"Also failed to send error alert email: {email_error}")
+
+
+def _n(v, digits=2):
+    try:
+        return f"{float(v):,.{digits}f}"
+    except (TypeError, ValueError):
+        return "-"
+
+
+def paper_trade_email(kind, symbol, style, info, agent=None):
+    """[PAPER] email for one paper buy (kind="buy") or sell (kind="sell").
+    Never raises: a failed email must not break trading."""
+    if not PAPER_TRADE_EMAIL:
+        return
+    try:
+        price_digits = 2 if float(info.get("price") or 0) >= 100 else 6
+        if kind == "buy":
+            subject = (f"[PAPER] BUY {symbol} ({style}) @ {_n(info.get('price'), price_digits)}"
+                       f" - {_n(info.get('value_usdt'))} USDT")
+            lines = [
+                f"Coin: {symbol}", f"Style: {style}",
+                f"Buy price: {_n(info.get('price'), price_digits)}",
+                f"Quantity: {_n(info.get('quantity'), 8)}",
+                f"Amount: {_n(info.get('value_usdt'))} USDT (fee {_n(info.get('fee_usdt'), 4)} USDT)",
+                f"Stop-loss: {_n(info.get('stop_price'), price_digits)}",
+                f"Target: {_n(info.get('target_price'), price_digits) if info.get('target_price') else 'none (sells on trend/stop)'}",
+            ]
+        else:
+            pnl = info.get("net_pnl_usdt")
+            sign = "+" if (pnl or 0) >= 0 else ""
+            subject = (f"[PAPER] SELL {symbol} ({style}) @ {_n(info.get('price'), price_digits)}"
+                       f" - {'PROFIT' if (pnl or 0) >= 0 else 'LOSS'} {sign}{_n(pnl)} USDT ({sign}{_n(info.get('pnl_percent'))}%)")
+            lines = [
+                f"Coin: {symbol}", f"Style: {style}",
+                f"Buy price: {_n(info.get('entry_price'), price_digits)} ({info.get('entry_time') or '-'})",
+                f"Sell price: {_n(info.get('price'), price_digits)}",
+                f"Quantity: {_n(info.get('quantity'), 8)}",
+                f"Reason: {info.get('reason') or '-'}",
+                f"Profit/loss: {sign}{_n(pnl)} USDT ({sign}{_n(info.get('pnl_percent'))}%)",
+                f"Fees (buy + sell): {_n(info.get('fees_total_usdt'), 4)} USDT",
+                f"Paper balance now: {_n(info.get('balance_usdt'))} USDT",
+            ]
+        lines.append("\nPaper trading: fake money, real market prices. No real order was sent.")
+        send_email(subject, "\n".join(lines), agent=agent)
+    except Exception as e:
+        print(f"Paper trade email failed: {e}")

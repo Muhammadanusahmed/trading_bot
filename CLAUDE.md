@@ -402,6 +402,16 @@ Not a single "do everything" AI — a set of small, specialized components
   dashboard banner "Paper: filters off (experiment)". Revert: remove both env
   lines (or MULTI_USE_SELECTOR=true, MULTI_DAY_FORCE_COINS=) and restart
   crypto-multi_*. 39 tests pass (pytest run on the server from /tmp).
+- 2026-12-25: Emails (user: ~19/day was too many; wants mail when the bot
+  trades). Off by default, behaviour unchanged (still logged, dashboard, news
+  still blocks new buys): VOLUME_SPIKE_EMAIL, NEWS_EMAIL (anomaly_detector.py),
+  MULTI_MARKET_NEWS_EMAIL (multi/anomaly.py). New PAPER_TRADE_EMAIL (default
+  true): email_utils.paper_trade_email sends "[PAPER] BUY/SELL ..." from both
+  execution engines (coin, style, prices, qty, amount, stop/target; on sell
+  reason, P/L USDT and %, fees, balance); never raises. Kept: price shock,
+  coin news/moves, stop warnings, errors, backup reminder, LIVE emails.
+  tests/conftest.py stops any test from sending mail. 46 tests pass.
+  User wants a daily digest email later (not built).
 
 ## Key decisions and why (read before changing these)
 - **Strategy chosen: trend/momentum (MA crossover)** over mean-reversion or

@@ -61,7 +61,7 @@ from pathlib import Path
 from dotenv import load_dotenv
 
 from agent_status import heartbeat
-from email_utils import send_email, alert_error
+from email_utils import send_email, alert_error, paper_trade_email, PAPER_TRADE_EMAIL
 
 load_dotenv()
 
@@ -151,6 +151,10 @@ def log_trade(action, details):
         # caller before it saves state, or the bot loses track of an open position
         detail_lines = "\n".join(f"{k}: {v}" for k, v in details.items())
         urgent_email(f"Crypto bot: {action} executed", detail_lines)
+    elif action == "DRY_RUN buy" or action in ("DRY_RUN sell", "DRY_RUN stop-loss filled"):
+        # paper trade: one email per buy and per sell (never raises)
+        paper_trade_email("buy" if action == "DRY_RUN buy" else "sell", details.get("symbol", SYMBOL), "BTC bot, 4h",
+                          {**details, "balance_usdt": details.get("paper_balance_usdt")}, agent="execution_engine")
 
 
 def read_decision():
@@ -508,6 +512,7 @@ if __name__ == "__main__":
     mode = "DRY RUN (no real orders)" if DRY_RUN else "LIVE ORDERS"
     network = "REAL MARKET PRICES (public data, no keys)" if DRY_RUN else ("TESTNET" if USE_TESTNET else "REAL EXCHANGE")
     print(f"Execution engine starting - mode: {mode}, network: {network}, symbol: {SYMBOL}")
+    print(f"Paper trade emails (PAPER_TRADE_EMAIL): {PAPER_TRADE_EMAIL}")
     if not DRY_RUN and not USE_TESTNET:
         print("!!! LIVE TRADING WITH REAL MONEY ON A REAL EXCHANGE !!!")
 
