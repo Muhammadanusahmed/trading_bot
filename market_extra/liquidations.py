@@ -27,6 +27,13 @@ OKX_WS = "wss://ws.okx.com:8443/ws/v5/public"
 BYBIT_WS = "wss://stream.bybit.com/v5/public/linear"
 
 
+class Blocked(Exception):
+    """The stream connects but sends nothing (seen: Binance futures streams from the server)."""
+
+
+SILENT_LIMIT = 600   # seconds connected without one message -> Blocked
+
+
 # ---------- parsers (pure, tested) ----------
 
 def parse_binance(msg):
@@ -137,6 +144,10 @@ async def _run(name, rec, connect, stop):
         try:
             await connect(rec)
             backoff = 5
+        except Blocked as e:
+            print(f"liquidations {name}: {e}")
+            status.fail(f"liquidations_{name}", "liquidations", STATUS_INTERVAL, e, state="blocked")
+            backoff = 1800          # try again every 30 min
         except Exception as e:
             print(f"liquidations {name}: {e}")
             status.fail(f"liquidations_{name}", "liquidations", STATUS_INTERVAL, e)
@@ -147,13 +158,18 @@ async def _run(name, rec, connect, stop):
 def _make(session, bybit_symbols):
     async def binance(rec):
         async with session.ws_connect(BINANCE_WS, heartbeat=60) as ws:
-            rec.alive("binance", force=True)
+            started, got = time.time(), False
             while True:
                 try:
                     m = await ws.receive(timeout=120)     # quiet market: no liquidation for a while is normal
                 except asyncio.TimeoutError:
-                    rec.alive("binance")
+                    if not got and time.time() - started > SILENT_LIMIT:
+                        raise Blocked("Binance futures websocket connects but sends nothing to this server "
+                                      "(spot streams work). OKX + Bybit still record liquidations.")
+                    if got:
+                        rec.alive("binance")
                     continue
+                got = True
                 if m.type != aiohttp.WSMsgType.TEXT:
                     break
                 rec.add(parse_binance(json.loads(m.data)))
