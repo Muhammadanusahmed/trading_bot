@@ -32,6 +32,12 @@ class Blocked(Exception):
 
 
 SILENT_LIMIT = 600   # seconds connected without one message -> Blocked
+CONNECT_TIMEOUT = 30
+
+
+async def _connect(session, url, **kw):
+    """ws_connect with a timeout (the handshake can hang forever, seen with Binance futures)."""
+    return await asyncio.wait_for(session.ws_connect(url, **kw), CONNECT_TIMEOUT)
 
 
 # ---------- parsers (pure, tested) ----------
@@ -151,7 +157,10 @@ async def _run(name, rec, connect, stop):
             backoff = 1800          # try again every 30 min
         except Exception as e:
             print(f"liquidations {name}: {e}")
-            status.fail(f"liquidations_{name}", "liquidations", STATUS_INTERVAL, e)
+            src = f"liquidations_{name}"
+            was_blocked = status.read(src).get("state") == "blocked"     # stays "blocked" until data arrives again
+            status.fail(src, "liquidations", STATUS_INTERVAL, status.read(src).get("last_error") if was_blocked else e,
+                        state="blocked" if was_blocked else "error")
         await asyncio.sleep(backoff)
         backoff = min(backoff * 2, 300)
 
@@ -166,7 +175,12 @@ def _make(session, bybit_symbols):
                 rec.silent_since.pop("binance", None)
                 raise Blocked("Binance futures websocket connects but sends nothing to this server "
                               "(spot streams work). OKX + Bybit still record liquidations.")
-        async with session.ws_connect(BINANCE_WS, heartbeat=60) as ws:
+        try:
+            ws = await _connect(session, BINANCE_WS, heartbeat=60)
+        except asyncio.TimeoutError:
+            check_silent()
+            raise TimeoutError("connect timed out")
+        async with ws:
             while True:
                 try:
                     m = await ws.receive(timeout=120)     # quiet market: no liquidation for a while is normal
@@ -186,7 +200,7 @@ def _make(session, bybit_symbols):
 
     async def okx(rec):
         ct = await _okx_ct_values(session)
-        async with session.ws_connect(OKX_WS) as ws:
+        async with await _connect(session, OKX_WS) as ws:
             rec.alive("okx", force=True)
             await ws.send_json({"op": "subscribe", "args": [{"channel": "liquidation-orders", "instType": "SWAP"}]})
             while True:
@@ -206,7 +220,7 @@ def _make(session, bybit_symbols):
                 rec.alive("okx")
 
     async def bybit(rec):
-        async with session.ws_connect(BYBIT_WS) as ws:
+        async with await _connect(session, BYBIT_WS) as ws:
             rec.alive("bybit", force=True)
             topics = [f"allLiquidation.{s}" for s in bybit_symbols]
             for i in range(0, len(topics), 10):
