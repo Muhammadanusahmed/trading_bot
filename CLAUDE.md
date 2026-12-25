@@ -440,6 +440,22 @@ Not a single "do everything" AI — a set of small, specialized components
   (daily report, backup reminder) + dashboard, multi alerts, and a collapsed
   Emails list. Multi "day: no coin passed" check now ignores days with forced
   coins. 57 tests pass.
+- 2026-12-26: Free data research + Picks bot (user: "trade whatever coins are top
+  each day, no fixed count; memes only with hype, same-day"). research/data_sources/:
+  OKX/Bybit/Coinbase candles match Binance (since 2024 avg diff 0.01-0.05%, never
+  >0.5%); Farside ETF flows and Fear & Greed gave no edge in two periods;
+  CryptoPanic is paid now ($50/week). New `picks/` package (paper only, no order
+  code): scanner (hourly, OKX + Binance tickers, 2M$+ volume coins, our own
+  TradingView-style rating in picks/rating.py, CoinGecko trending/gainers) and
+  trader (every minute, 20%/coin, stops, memes out by 19:00 UTC, 3% daily loss
+  limit, PICKS_LEVERAGE paper-only with simulated liquidation). Rules in
+  picks/rules.py, shared with research/picks_backtest.py. Backtest (106 Binance
+  coins since 2023, survivorship bias): rating>=0.5 + volume lost badly (-41% /
+  -80%); default rating>=0.7 + volume 1.5x + BTC above 50-day: +33% (41 trades)
+  and +13% (24 trades) vs BTC +261% / -47%; meme hype rule lost in both periods
+  (PF 0.76 / 0.82) but runs in paper at the user's request. Dashboard tab "Picks
+  bot", wallet + System health + nightly report include it. Services
+  crypto-picks_scanner/trader, started only with PICKS_ENABLED=true.
 
 ## Key decisions and why (read before changing these)
 - **Strategy chosen: trend/momentum (MA crossover)** over mean-reversion or
@@ -490,6 +506,11 @@ Not a single "do everything" AI — a set of small, specialized components
   (needs MIN_WEEKS_FOR_EVIDENCE weeks). Never pick strategies per coin from
   that coin's own backtest: tested 2026-12-20, it fits noise. Alts at most
   30% of capital (smart_mix).
+
+- **Picks bot is paper only by construction** (picks/ has no order or key code).
+  Meme coins are allowed there only (user, 2026-12-25), only with hype and only
+  as same-day trades; the other bots keep the meme block. Going live would need
+  a separate, reviewed execution layer, not a flag.
 
 ## Not yet built
 - Dashboard part 3: an Approve button that turns a backtested lesson rule

@@ -12,6 +12,8 @@ ENV_FILE=/etc/crypto-bot.env
 SERVICES="data_collector anomaly_detector decision_agent execution_engine learning_agent"
 # multi-coin system (multi/): installed always, started only when MULTI_ENABLED=true in $ENV_FILE
 MULTI_SERVICES="multi_collector multi_anomaly multi_decision multi_execution multi_analyst"
+# Picks bot (picks/): paper only, started only when PICKS_ENABLED=true in $ENV_FILE
+PICKS_SERVICES="picks_scanner picks_trader"
 
 if [ "$(id -u)" -ne 0 ]; then echo "Run as root (or with sudo)."; exit 1; fi
 if [ ! -f "$APP_DIR/execution_engine.py" ]; then
@@ -51,6 +53,10 @@ add_setting MULTI_DRY_RUN true
 add_setting MULTI_USE_TESTNET true
 add_setting MULTI_DAY_CAPITAL_USDT 500
 add_setting MULTI_SWING_CAPITAL_USDT 500
+grep -q "^# ---- Picks bot" "$ENV_FILE" || printf '\n# ---- Picks bot (picks/) - PAPER ONLY ----\n' >> "$ENV_FILE"
+add_setting PICKS_ENABLED false
+add_setting PICKS_CAPITAL_USDT 1000
+add_setting PICKS_LEVERAGE 1
 chown root:bot "$ENV_FILE"
 chmod 640 "$ENV_FILE"   # keys readable by the bot only, not other users
 
@@ -184,6 +190,27 @@ RestartSec=30
 WantedBy=multi-user.target
 EOF
 done
+# Picks bot services (python -m picks.<name>)
+for svc in $PICKS_SERVICES; do
+    cat > "/etc/systemd/system/crypto-$svc.service" <<EOF
+[Unit]
+Description=Crypto bot (Picks bot, paper only) - $svc
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bot
+WorkingDirectory=$APP_DIR
+EnvironmentFile=$ENV_FILE
+ExecStart=$APP_DIR/.venv/bin/python -u -m picks.${svc#picks_}
+Restart=always
+RestartSec=30
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
+EOF
+done
 systemctl daemon-reload
 
 if grep -q "your_email@gmail.com\|your_testnet_api_key" "$ENV_FILE"; then
@@ -207,6 +234,14 @@ if grep -q "^MULTI_ENABLED=true" "$ENV_FILE"; then
 else
     for svc in $MULTI_SERVICES; do systemctl disable -q --now "crypto-$svc" 2>/dev/null || true; done
     echo "Multi-coin services installed but OFF (set MULTI_ENABLED=true in $ENV_FILE to start them)."
+fi
+
+if grep -q "^PICKS_ENABLED=true" "$ENV_FILE"; then
+    for svc in $PICKS_SERVICES; do systemctl enable -q "crypto-$svc"; systemctl restart "crypto-$svc"; done
+    echo "Picks bot running (paper). Watch: journalctl -u crypto-picks_trader -f"
+else
+    for svc in $PICKS_SERVICES; do systemctl disable -q --now "crypto-$svc" 2>/dev/null || true; done
+    echo "Picks bot installed but OFF (set PICKS_ENABLED=true in $ENV_FILE to start it)."
 fi
 
 # dashboard: only start it if its port is free (or already ours) - never fight another app for a port

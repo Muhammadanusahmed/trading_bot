@@ -22,6 +22,7 @@ import email_utils
 BASE = Path(__file__).resolve().parent
 DATA = BASE / "data"
 MULTI = DATA / "multi"
+PICKS = DATA / "picks"
 STATE_FILE = DATA / "daily_report_state.json"
 PKT = timezone(timedelta(hours=5))
 DAILY_REPORT_EMAIL = email_utils.flag_on("DAILY_REPORT_EMAIL", True)
@@ -95,6 +96,9 @@ def collect(since, until):
     for r in _jsonl(MULTI / "trade_log.jsonl"):
         if inside(r.get("timestamp")) and is_trade(r.get("action")):
             trades.append({**r, "bot": f"Multi-coin {STYLE.get(r.get('bucket'), r.get('bucket'))}"})
+    for r in _jsonl(PICKS / "trade_log.jsonl"):
+        if inside(r.get("timestamp")) and is_trade(r.get("action")):
+            trades.append({**r, "bot": "Picks bot " + ("meme" if r.get("style") == "meme" else "top coin")})
     trades.sort(key=lambda r: r["timestamp"])
     for t in trades:
         if "stop-loss filled" in t["action"] or "emergency" in t["action"]:
@@ -149,6 +153,11 @@ def open_positions(prices):
             et = p.get("entry_time")
             et = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(et)) if isinstance(et, (int, float)) else et
             rows.append((f"Multi-coin {STYLE[bucket]}", sym, p.get("entry_price"), p.get("quantity"), et, p.get("stop_price")))
+    pk = _json(PICKS / "state.json", {}) or {}
+    for coin, p in (pk.get("positions") or {}).items():
+        et = time.strftime("%Y-%m-%d %H:%M:%S", time.gmtime(p["entry_time"])) if p.get("entry_time") else None
+        prices.setdefault(f"{coin}/USDT", (pk.get("prices") or {}).get(coin))
+        rows.append((f"Picks bot {p.get('style')}", f"{coin}/USDT", p.get("entry_price"), p.get("qty"), et, p.get("stop")))
     out = []
     for bot, sym, entry, qty, et, stop in rows:
         now = prices.get(sym)
@@ -174,6 +183,13 @@ def balances(trades):
         day = sum(float(t.get("net_pnl_usdt") or 0) for t in trades if t.get("bucket") == bucket)
         lines.append(f"- Multi-coin {STYLE[bucket]}: aaj {_signed(day)} USDT, shuru se {_signed(s.get('realized_pnl_usdt'))} USDT, "
                      f"khuli trades {len(s.get('positions') or {})}")
+    pk = _json(PICKS / "state.json")
+    if pk:
+        day = sum(float(t.get("net_pnl_usdt") or 0) for t in trades if t["bot"].startswith("Picks"))
+        eq = float(pk.get("equity") or pk.get("cash") or 0)
+        cap = float(pk.get("capital") or 0)
+        lines.append(f"- Picks bot: abhi {_n(eq)} USDT (shuru {_n(cap)}), aaj band trades {_signed(day)} USDT, "
+                     f"khuli trades {len(pk.get('positions') or {})}")
     return lines
 
 

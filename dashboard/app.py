@@ -311,6 +311,12 @@ def wallet():
     return jsonify(sr.wallet())
 
 
+@app.get("/api/picks")
+@login_required
+def picks_api():
+    return jsonify(sr.picks())
+
+
 @app.get("/api/system")
 @login_required
 def system():

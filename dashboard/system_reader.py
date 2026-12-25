@@ -34,7 +34,14 @@ AGENT_INFO = {
                         "aakhir mein day trades band, roz ki loss limit aur kul exposure ki had."),
     "multi_analyst": ("Multi-coin", "Roz ek dafa (nayi daily candle par) market ka mausam: BTC apne 50 din average se upar/neeche "
                       "(risk-on/off), Fear & Greed, kaun se coins uptrend mein. Paper lab ke 6 portfolios bhi chalata hai."),
+    "picks_scanner": ("Picks bot", "Har ghante poore market (OKX + Binance, 100+ coins) ko check karta hai: TradingView jaisi rating, "
+                      "volume, aur meme coins ke liye CoinGecko trending. Jo coins sharten poori karein wahi 'picks' (0 se kitne bhi)."),
+    "picks_trader": ("Picks bot", "Har minute picks par paper trade: har coin 20% tak, stop-loss lazmi, meme trades usi din band. "
+                     "Roz 3% nuqsan par nayi khareed band. Sirf paper: is ke paas koi key ya order ka code nahi."),
 }
+
+PICKS_AGENTS = {"picks_scanner": ("PICKS_SCAN_INTERVAL_SECONDS", 3600), "picks_trader": ("PICKS_TRADER_INTERVAL_SECONDS", 60)}
+PICKS_DIR = dr.DATA_DIR / "picks"
 
 TIMERS = [
     ("daily_report", "Raat ki report", "Roz raat 11 baje (Pakistan): sirf tab email jab us din koi trade ya khaas baat hui ho.",
@@ -42,6 +49,75 @@ TIMERS = [
     ("backup_reminder", "Backup yaad-dihani", "Roz subah check: 7 din se purana backup ho to email (hafte mein ek dafa).", None),
     ("dashboard", "Dashboard (ye website)", "Hamesha chalti hai. Sirf bot ki files parhti hai, kuch badal nahi sakti, koi trade nahi karti.", None),
 ]
+
+
+def picks_agent_statuses():
+    now = time.time()
+    enabled = dr.env("PICKS_ENABLED", "false").strip().lower() == "true"
+    out = []
+    for name, (var, default) in PICKS_AGENTS.items():
+        try:
+            interval = int(float(dr.env(var, default)))
+        except (TypeError, ValueError):
+            interval = default
+        hb = dr.read_json(dr.DATA_DIR / "heartbeat" / f"{name}.json")
+        if not hb:
+            status, age = ("Pending" if enabled else "Off"), None
+        else:
+            age = now - float(hb.get("last_run_epoch") or 0)
+            status = ("Stopped" if enabled else "Off") if age > interval * 3 + 300 else ("Error" if hb.get("status") == "error" else "Active")
+        out.append({"agent": name, "role": AGENT_INFO[name][1], "status": status,
+                    "doing": (hb or {}).get("note"),
+                    "last_run": dr.iso(datetime.fromtimestamp(hb["last_run_epoch"], timezone.utc)) if hb and hb.get("last_run_epoch") else None,
+                    "age_seconds": round(age) if age is not None else None, "interval_seconds": interval,
+                    "runs": (hb or {}).get("runs"), "errors": (hb or {}).get("errors"), "restarts": (hb or {}).get("restarts"),
+                    "last_error": (hb or {}).get("last_error"),
+                    "last_error_time": dr.iso(dr._parse_utc((hb or {}).get("last_error_time")))})
+    return out
+
+
+def picks():
+    """Picks bot: money, open trades, today's picks, recent trades."""
+    st = dr.read_json(PICKS_DIR / "state.json") or {}
+    scan = dr.read_json(PICKS_DIR / "scan.json") or {}
+    log = dr.read_jsonl(PICKS_DIR / "trade_log.jsonl", max_lines=3000)
+    capital = float(st.get("capital") or dr.env("PICKS_CAPITAL_USDT", 1000) or 1000)
+    prices = st.get("prices") or {}
+    slip = float(dr.env("PICKS_SLIPPAGE_PERCENT", 0.1) or 0.1) / 100
+    positions = []
+    for coin, p in (st.get("positions") or {}).items():
+        px = prices.get(coin) or p.get("last_price") or p["entry_price"]
+        value = max(p["margin"] + p["qty"] * px * (1 - slip) - p["notional"], 0.0)
+        positions.append({"coin": coin, "style": p.get("style"), "entry_price": p["entry_price"], "price": px,
+                          "qty": p["qty"], "margin": p["margin"], "leverage": p.get("leverage", 1),
+                          "value": value, "pnl": value - p["margin"] - p.get("fee_in", 0),
+                          "move_percent": (px / p["entry_price"] - 1) * 100, "stop": p.get("stop"), "target": p.get("target"),
+                          "liquidation": p.get("liquidation"), "reason": p.get("reason"),
+                          "entry_time": dr.iso(datetime.fromtimestamp(p["entry_time"], timezone.utc))})
+    sells = [r for r in log if str(r.get("action", "")).startswith("DRY_RUN") and "buy" not in r.get("action", "")]
+    trades = [{"time": dr.iso(dr._parse_utc(r.get("timestamp"))), "coin": str(r.get("symbol", "")).split("/")[0],
+               "style": r.get("style"), "entry_price": r.get("entry_price"), "price": r.get("price"),
+               "pnl": r.get("net_pnl_usdt"), "pnl_percent": r.get("pnl_percent"), "reason": r.get("reason"),
+               "held_hours": r.get("held_hours")} for r in sells][::-1][:50]
+    equity = st.get("equity", capital)
+    wins = sum(1 for t in sells if (t.get("net_pnl_usdt") or 0) > 0)
+    return {
+        "enabled": dr.env("PICKS_ENABLED", "false").strip().lower() == "true",
+        "capital": capital, "equity": equity, "cash": st.get("cash", capital),
+        "pnl": equity - capital, "pnl_percent": (equity / capital - 1) * 100 if capital else None,
+        "realized": st.get("realized_pnl", 0.0), "fees": st.get("fees", 0.0), "leverage": st.get("leverage", 1),
+        "blocked": st.get("blocked"), "updated": dr.iso(dr._parse_utc(st.get("updated"))),
+        "positions": positions, "trades": trades,
+        "stats": {"trades": len(sells), "wins": wins, "win_rate": wins / len(sells) * 100 if sells else None},
+        "scan": {"time": dr.iso(dr._parse_utc(scan.get("time"))), "universe": scan.get("universe_size"),
+                 "checked": scan.get("checked"), "btc_above_50d": scan.get("btc_above_50d"),
+                 "trend_picks": scan.get("trend_picks", []), "strong_buy": scan.get("strong_buy_watch", [])[:25],
+                 "meme_picks": scan.get("meme_picks", []),
+                 "meme_watch": sorted(scan.get("meme_watch", []), key=lambda m: -(m.get("vol_x") or 0))[:15],
+                 "trending": scan.get("trending", []), "top_gainers": scan.get("top_gainers", [])[:15],
+                 "rules": scan.get("rules", {})},
+        "agents": picks_agent_statuses(),
+    }
 
 
 def _btc_cash_and_position():
@@ -83,6 +159,21 @@ def wallet():
     for p in m["positions"]:
         add(p["symbol"].split("/")[0], float(p["quantity"]), f"Multi-coin {mr.BUCKET_LABEL.get(p['bucket'], p['bucket'])}")
 
+    pk = dr.read_json(PICKS_DIR / "state.json")
+    picks_capital = 0.0
+    if pk:
+        picks_capital = float(pk.get("capital") or 0)
+        add("USDT", float(pk.get("cash") or 0), "Picks bot")
+        slip = float(dr.env("PICKS_SLIPPAGE_PERCENT", 0.1) or 0.1) / 100
+        for coin, p in (pk.get("positions") or {}).items():
+            if (p.get("leverage") or 1) <= 1:
+                add(coin, float(p["qty"]), "Picks bot")
+                if (pk.get("prices") or {}).get(coin) and f"{coin}/USDT" not in prices:
+                    prices[f"{coin}/USDT"] = pk["prices"][coin]
+            else:   # leveraged paper trade: count what it is worth now, in USDT
+                px = (pk.get("prices") or {}).get(coin) or p["entry_price"]
+                add("USDT", max(p["margin"] + p["qty"] * px * (1 - slip) - p["notional"], 0.0), f"Picks bot ({coin} {p['leverage']:g}x)")
+
     rows = []
     for coin, h in holdings.items():
         price = 1.0 if coin == "USDT" else prices.get(f"{coin}/USDT")
@@ -92,7 +183,7 @@ def wallet():
     for r in rows:
         r["share_percent"] = (r["value_usdt"] or 0) / total * 100 if total else None
     rows.sort(key=lambda r: -(r["value_usdt"] or 0))
-    invested = btc_start + m["money"]["invested"]
+    invested = btc_start + m["money"]["invested"] + picks_capital
     return {"rows": rows, "total_usdt": total, "as_of": dr.iso(datetime.now(timezone.utc)), "invested_usdt": invested,
             "pnl_usdt": total - invested, "pnl_percent": (total / invested - 1) * 100 if invested else None,
             "note": "Paper trading: nakli paisa, asli market prices. USDT (Tether) bhi ek coin hai: jo paisa trade mein nahi wo USDT mein para hai."}
@@ -114,6 +205,9 @@ def system():
     mh = mr.health()
     for a in mh["agents"]:
         bot, info = AGENT_INFO.get(a["agent"], ("Multi-coin", a.get("role")))
+        agents.append({**a, "bot": bot, "info": info})
+    for a in picks_agent_statuses():
+        bot, info = AGENT_INFO[a["agent"]]
         agents.append({**a, "bot": bot, "info": info})
     log = dr.trade_log()
     checks = [{**c, "bot": "BTC bot"} for c in dr.health(dr.agent_statuses(), dr.round_trips(log), log)
